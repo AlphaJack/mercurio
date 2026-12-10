@@ -5,8 +5,9 @@ use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context as TaskContext, Poll};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::FutureExt as _;
 use hyper::body::{Bytes, Frame};
@@ -15,12 +16,11 @@ use tower::Service as _;
 
 use super::api;
 use super::auth::Role;
-use super::call::{Caller, Fault, media_type, wants_json};
+use super::call::{Caller, EXCHANGE, Exchange, Fault, media_type, wants_json};
 use super::key::INVALID_KEY_HEADER;
 use super::settings::Settings;
 use super::store::ConfigStore;
 use super::{Server, auth, metrics};
-use api::Message as _;
 
 /// The HTTP API: paths, methods, purpose. The `routes_match_the_router` test checks every row against the server.
 pub(crate) const ROUTES: &[(&str, &str, &str)] = &[
@@ -87,6 +87,8 @@ pub(crate) fn help_tables() -> String {
 type AnyBody = http_body_util::combinators::BoxBody<Bytes, Box<dyn std::error::Error + Send + Sync>>;
 /// The generated server with its layers and the hooks below.
 type ApiService = tower::util::BoxCloneSyncService<hyper::Request<AnyBody>, api::Response, Infallible>;
+/// A request on its way to an operation, as the gate sees it.
+type OperationRequest = api::OperationRequest<Api>;
 
 /// The HTTP API with its shared limits: [`App::call`] answers one request.
 #[derive(Clone)]
@@ -118,14 +120,11 @@ pub(super) fn app(s: Settings) -> App {
     });
     let bodies = Arc::new(tokio::sync::Semaphore::new(BODY_BUDGET.max(limit) / BUDGET_UNIT));
     let api = Arc::new(Api(Arc::clone(&server)));
-    let (find, errors, events) = (Arc::clone(&server), Arc::clone(&server), server);
-    let service = api::server::Server::new(Arc::clone(&api))
+    let service = api::Server::new(api::server::Routes::from(Arc::clone(&api)))
         .max_body_bytes(limit)
+        .operation_layer(tower::filter::FilterLayer::new(move |req: OperationRequest| authorize(&server, req)))
         .operation_layer(tower::load_shed::LoadShedLayer::new())
         .operation_layer(tower::limit::ConcurrencyLimitLayer::new(requests))
-        .authenticate(move |req: &api::Request| std::future::ready(authorize(&find, req)))
-        .error_response(move |rejection| error_response(&errors, rejection))
-        .on_event(move |event| on_event(&events, event))
         .into_service();
     App { api, service: ApiService::new(service), bodies }
 }
@@ -153,7 +152,7 @@ impl App {
         &self,
         request: hyper::Request<B>,
         remote: SocketAddr,
-    ) -> Result<hyper::Response<api::Body>, Infallible>
+    ) -> Result<hyper::Response<honig::Body>, Infallible>
     where
         B: hyper::body::Body<Data = Bytes> + Send + Sync + Unpin + 'static,
         B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
@@ -164,14 +163,29 @@ impl App {
         )
         .unwrap_or(u32::MAX);
         let Ok(_charge) = self.bodies.clone().try_acquire_many_owned(units) else { return Ok(busy()) };
+        let started = Instant::now();
         let (mut parts, body) = request.into_parts();
         parts.uri = without_trailing_slash(&parts.uri);
         parts.extensions.insert(remote);
-        let body = ReadTimeout { body, timeout: Box::pin(tokio::time::sleep(self.api.0.s.io_timeout)) };
+        let header = |name: &str| parts.headers.get(name).and_then(|v| v.to_str().ok());
+        let exchange = Arc::new(Exchange {
+            json: wants_json(header("accept"), &media_type(header("content-type").unwrap_or(""))),
+            realm: self.api.0.s.auth.realm.clone(),
+            ..Exchange::default()
+        });
+        let method = parts.method.clone();
+        let body = ReadTimeout {
+            body,
+            timeout: Box::pin(tokio::time::sleep(self.api.0.s.io_timeout)),
+            read: Arc::clone(&exchange.body_bytes),
+        };
         let request = hyper::Request::from_parts(parts, AnyBody::new(body));
         // `ApiService` is always ready: no `poll_ready` before `call`.
-        let answer = std::panic::AssertUnwindSafe(self.service.clone().call(request)).catch_unwind().await;
-        Ok(answer.map_or_else(|_| status(500), |r| r.unwrap_or_else(|never| match never {})))
+        let call = std::panic::AssertUnwindSafe(self.service.clone().call(request)).catch_unwind();
+        let answer = EXCHANGE.scope(Arc::clone(&exchange), call).await;
+        let response = answer.map_or_else(|_| status(500), |r| r.unwrap_or_else(|never| match never {}));
+        record(&self.api.0, &method, &exchange, &response, started.elapsed());
+        Ok(response)
     }
 }
 
@@ -228,7 +242,7 @@ fn status(code: u16) -> api::Response {
 /// A request beyond the body budget.
 fn busy() -> api::Response {
     let mut r = new_response(503);
-    r.set_body("text/plain; charset=utf-8", b"busy".to_vec());
+    set_body(&mut r, "text/plain; charset=utf-8", b"busy".to_vec());
     set_header(&mut r, "Retry-After", "1");
     set_header(&mut r, "Connection", "close");
     r
@@ -236,22 +250,32 @@ fn busy() -> api::Response {
 
 /// An empty answer with this status.
 fn new_response(code: u16) -> api::Response {
-    let mut r = api::Response::new(api::Body::default());
+    let mut r = api::Response::new(honig::Body::default());
     *r.status_mut() = api::http::StatusCode::from_u16(code).unwrap_or(api::http::StatusCode::INTERNAL_SERVER_ERROR);
     r
 }
 
 /// Sets a header whose name and value are valid by construction.
-fn set_header(r: &mut api::Response, name: &str, value: impl Into<std::borrow::Cow<'static, str>>) {
-    if let Err(e) = r.set_header(name, value) {
-        log::debug!("header {name}: {e}");
+fn set_header(r: &mut api::Response, name: &'static str, value: impl Into<String>) {
+    match api::http::HeaderValue::try_from(value.into()) {
+        Ok(v) => {
+            r.headers_mut().insert(name, v);
+        }
+        Err(e) => log::debug!("header {name}: {e}"),
     }
 }
 
-/// A request body that fails once the I/O timeout passes before it is read.
+/// Sets the body and its `Content-Type`.
+fn set_body(r: &mut api::Response, content_type: &'static str, body: Vec<u8>) {
+    r.headers_mut().insert(api::http::header::CONTENT_TYPE, api::http::HeaderValue::from_static(content_type));
+    *r.body_mut() = honig::Body::new(body);
+}
+
+/// A request body that fails once the I/O timeout passes before it is read, and counts the bytes read.
 struct ReadTimeout<B> {
     body: B,
     timeout: Pin<Box<tokio::time::Sleep>>,
+    read: Arc<AtomicUsize>,
 }
 
 impl<B> hyper::body::Body for ReadTimeout<B>
@@ -267,7 +291,13 @@ where
         if this.timeout.as_mut().poll(cx).is_ready() {
             return Poll::Ready(Some(Err("the request body was not read in time".into())));
         }
-        Pin::new(&mut this.body).poll_frame(cx).map_err(Into::into)
+        let frame = Pin::new(&mut this.body).poll_frame(cx).map_err(Into::into);
+        if let Poll::Ready(Some(Ok(f))) = &frame
+            && let Some(data) = f.data_ref()
+        {
+            this.read.fetch_add(data.len(), Ordering::Relaxed);
+        }
+        frame
     }
 
     fn is_end_stream(&self) -> bool {
@@ -320,16 +350,15 @@ fn operation(name: &str) -> (&'static str, Gate) {
     }
 }
 
-/// The key that holds the client's address in the request's event.
-const REMOTE: api::EventKey = api::EventKey::new("remote");
-
-/// Who is calling (Basic Auth), and `401` to an anonymous caller the operation's [`Gate`] does not admit.
-fn authorize(server: &Server, req: &api::Request) -> Result<Option<Arc<Caller>>, api::ApiError> {
-    if let Some(event) = req.extensions().get::<api::server::RequestEvent>() {
-        event.set(REMOTE, api::peer(req.extensions()).map(|p| p.ip().to_string()));
-    }
+/// Who is calling (Basic Auth), attached to the request as its [`Caller`], and `401` to an anonymous caller the
+/// operation's [`Gate`] does not admit.
+fn authorize(server: &Server, mut req: OperationRequest) -> Result<OperationRequest, api::ApiError> {
+    let name = honig::Operation::name(req.operation());
+    let exchange = Exchange::current();
+    exchange.operation.set(Some(req.operation()));
+    exchange.set_note("remote", honig::client_addr(&*req).map(|p| p.ip().to_string()));
     let auth = &server.s.auth;
-    let credentials = api::server::credentials(req).into_iter().next().map(|c| match c {
+    let credentials = api::server::credentials(&req).into_iter().next().map(|c| match c {
         api::server::Credential::BasicAuth { user, password } => (user.trim().to_owned(), password.to_owned()),
     });
     let role = if !auth.required {
@@ -339,7 +368,6 @@ fn authorize(server: &Server, req: &api::Request) -> Result<Option<Arc<Caller>>,
     } else {
         Role::Anonymous
     };
-    let name = req.extensions().get::<api::MatchedOperation>().map_or("", api::MatchedOperation::name);
     let admitted = match operation(name).1 {
         Gate::Key => true,
         Gate::Header => req
@@ -351,57 +379,63 @@ fn authorize(server: &Server, req: &api::Request) -> Result<Option<Arc<Caller>>,
     };
     if role == Role::Anonymous && !admitted {
         let realm = format!("Basic realm=\"{}\"", auth.realm);
-        let mut e = api::ApiError::new(api::http::StatusCode::UNAUTHORIZED, "Access Denied");
+        let body = api::types::Error { error: "Access Denied".to_owned(), field: None };
+        let mut e = api::ApiError::new(api::http::StatusCode::UNAUTHORIZED, &body);
         if let Ok(v) = api::http::HeaderValue::from_str(&realm) {
             e = e.with_header(api::http::header::WWW_AUTHENTICATE, v);
         }
         return Err(e);
     }
-    Ok(Some(Arc::new(Caller { role: super::call::Slot::new(role), credentials, ..Caller::default() })))
+    let caller = Caller { role: super::call::Slot::new(role), credentials, ..Caller::default() };
+    req.extensions_mut().insert(Arc::new(caller));
+    Ok(req)
 }
 
 /// apprise-api's answers: an empty `404` for no route, `405` with `Allow`, `413` and closing for a body too
 /// large, and the message of each other failure as text or `{"error": ...}` for JSON clients.
-fn error_response(server: &Server, rejection: api::server::Rejection) -> api::Response {
-    let header = |name: &str| rejection.headers.get(name).and_then(|v| v.to_str().ok());
-    let json = wants_json(header("accept"), &media_type(header("content-type").unwrap_or("")));
+pub(super) fn error_response(rejection: api::RejectedRequest) -> api::Response {
+    let exchange = Exchange::current();
+    exchange.error.set(Some(rejection.rejection.name()));
+    if rejection.operation.is_some() {
+        exchange.operation.set(rejection.operation);
+    }
+    let json = exchange.json;
     let operation = rejection.operation.map(honig::Operation::name);
-    let is_denied = matches!(rejection.reason, api::Reason::Denied(_));
-    let fault = match rejection.reason {
-        api::Reason::NotFound => return new_response(404),
-        api::Reason::MethodNotAllowed(methods) => {
+    let is_denied = matches!(rejection.rejection, api::Rejection::Layer(_));
+    let message = rejection.message();
+    let fault = match rejection.rejection {
+        api::Rejection::NotFound => return new_response(404),
+        api::Rejection::MethodNotAllowed(methods) => {
             let mut r = new_response(405);
             set_header(&mut r, "Allow", methods.join(", "));
             return r;
         }
-        api::Reason::PayloadTooLarge(_) => {
+        api::Rejection::PayloadTooLarge(_) => {
             let mut r = new_response(413);
-            r.set_body(
+            set_body(
+                &mut r,
                 "text/plain; charset=utf-8",
                 b"Failed to buffer the request body: length limit exceeded".to_vec(),
             );
             set_header(&mut r, "Connection", "close");
             return r;
         }
-        api::Reason::Body(_) => Fault::new(400, "Invalid JSON Payload provided"),
+        api::Rejection::Decode(_) => Fault::new(400, "Invalid JSON Payload provided"),
         // The connection broke or the I/O timeout passed while the body was read: plain text, as for a body too
         // large, and the connection is not reused.
-        api::Reason::Unreadable(_) => {
+        api::Rejection::Unreadable(_) => {
             let mut r = error_body(false, 400, "Failed to buffer the request body: failed to read the body", None);
             set_header(&mut r, "Connection", "close");
             return r;
         }
         // A Config ID in the path that breaks its pattern is no route, as in apprise-api's URL patterns.
-        api::Reason::Invalid(violations) if violations.first().is_some_and(|v| v.path.starts_with("/path/")) => {
-            return new_response(404);
-        }
-        api::Reason::Invalid(violations) => violations.first().map_or_else(
-            || Fault::new(400, "Invalid payload structure provided"),
-            |v| violation_fault(operation, &v.path, &v.message),
-        ),
-        api::Reason::Unauthorized => Fault::unauthorized(&server.s.auth.realm),
-        api::Reason::Denied(e) | api::Reason::Handler(e) => {
-            let mut r = error_body(json, e.status.as_u16(), &e.message, None);
+        api::Rejection::Invalid(v) if v.instance_location.starts_with("/path/") => return new_response(404),
+        api::Rejection::Invalid(v) => violation_fault(operation, &v.instance_location, &v.message),
+        api::Rejection::Unauthorized => Fault::unauthorized(&exchange.realm),
+        api::Rejection::Layer(e) | api::Rejection::Handler(e) => {
+            // The body of an error of ours is an `Error`; one of honig or of a tower layer says what went wrong.
+            let message = serde_json::from_str::<api::types::Error>(&message).map_or(message, |b| b.error);
+            let mut r = error_body(json, e.status.as_u16(), &message, None);
             r.headers_mut().extend(*e.headers);
             // A request past `max_requests`: `LoadShedLayer` refused it.
             if is_denied && e.status == api::http::StatusCode::SERVICE_UNAVAILABLE {
@@ -410,9 +444,9 @@ fn error_response(server: &Server, rejection: api::server::Rejection) -> api::Re
             }
             return r;
         }
-        api::Reason::Encode(e) => Fault::new(500, e),
-        // `Reason` is non-exhaustive: a reason that honig adds later answers with its own status and detail too.
-        other @ (api::Reason::NotAcceptable(_) | api::Reason::UnsupportedMediaType(..) | _) => {
+        api::Rejection::Encode(e) => Fault::new(500, e),
+        // `Rejection` is non-exhaustive: one that honig adds later answers with its own status and detail too.
+        other @ (api::Rejection::NotAcceptable(_) | api::Rejection::UnsupportedMediaType(..) | _) => {
             Fault::new(other.status().as_u16(), other.detail().unwrap_or_default())
         }
     };
@@ -453,36 +487,37 @@ fn violation_fault(operation: Option<&str>, pointer: &str, message: &str) -> Fau
     Fault::new(400, format!("The {name} value is invalid"))
 }
 
-/// Counts every request and logs it as one event (see `docs/book/src/server.md`).
-fn on_event(server: &Server, event: &api::server::RequestEvent) {
-    let e = event.snapshot();
-    let view = operation(e.operation.map_or("", honig::Operation::name)).0;
-    let elapsed = Duration::from_micros(e.duration_us);
-    let streamed = e.extra.get("stream").is_some_and(|v| v == true);
-    let bytes_out = (!streamed).then_some(e.response_bytes as u64);
-    server.metrics.record(e.method, view, e.status, elapsed, e.request_bytes as u64, bytes_out);
+/// Counts every request and logs it as one line (see `docs/book/src/server.md`).
+fn record(server: &Server, method: &api::http::Method, exchange: &Exchange, response: &api::Response, elapsed: Duration) {
+    let op = exchange.operation.get();
+    let view = operation(op.map_or("", honig::Operation::name)).0;
+    let status = response.status().as_u16();
+    let streamed = exchange.note("stream").is_some_and(|v| v == true);
+    let bytes_in = exchange.body_len();
+    let bytes_out = (!streamed).then_some(response.body().len() as u64);
+    server.metrics.record(method.as_str(), view, status, elapsed, bytes_in as u64, bytes_out);
+    let route = op.map_or("", honig::Operation::route);
     // As apprise-api's nginx: a passing health check or metrics scrape is not logged (the container checks
     // `/status` every 30 s).
-    if e.status < 400 && (e.route.starts_with("/status") || e.route == "/metrics") {
+    if status < 400 && (route.starts_with("/status") || route == "/metrics") {
         return;
     }
-    let field = |k: &str| e.extra.get(k).filter(|v| !v.is_null()).map(super::text::value_text);
-    let route = (!e.route.is_empty()).then_some(e.route);
+    let field = |k: &str| exchange.note(k).map(|v| super::text::value_text(&v));
     tracing::info!(
         target: "request",
-        method = e.method,
-        route,
-        status = e.status,
+        method = method.as_str(),
+        route = (!route.is_empty()).then_some(route),
+        status,
         duration_ms = %format_args!("{:.3}", elapsed.as_secs_f64() * 1000.0),
         remote = field("remote"),
         key = field("key"),
         apprise_id = field("apprise_id"),
         recursion = field("recursion"),
-        bytes_in = e.request_bytes,
+        bytes_in,
         services = field("services"),
         failed = field("failed"),
         stream = streamed.then_some(true),
-        error = field("fault").or_else(|| e.error.map(|f| f.name().to_owned())),
+        error = field("fault").or_else(|| exchange.error.get().map(str::to_owned)),
         detail = field("detail"),
     );
 }
@@ -492,9 +527,9 @@ fn error_body(json: bool, status: u16, message: &str, field: Option<&str>) -> ap
     let mut r = new_response(status);
     if json {
         let body = api::types::Error { error: message.to_owned(), field: field.map(str::to_owned) };
-        r.set_body("application/json", serde_json::to_vec(&body).unwrap_or_default());
+        set_body(&mut r, "application/json", serde_json::to_vec(&body).unwrap_or_default());
     } else {
-        r.set_body("text/plain; charset=utf-8", message.as_bytes().to_vec());
+        set_body(&mut r, "text/plain; charset=utf-8", message.as_bytes().to_vec());
     }
     r
 }
