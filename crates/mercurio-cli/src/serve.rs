@@ -331,7 +331,7 @@ mod tests {
         let (status, _, _) = send(&app, form("/add/bad!", "urls=json://localhost")).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         let (status, _, body) = send(&app, Request::get("/status/").body(empty()).unwrap()).await;
-        assert_eq!((status, body.as_str()), (StatusCode::OK, "OK"));
+        assert_eq!((status, body.as_str()), (StatusCode::NOT_FOUND, ""), "one path per route, no trailing slash");
     }
 
     /// apprise-api's web UI is not served (differences.md).

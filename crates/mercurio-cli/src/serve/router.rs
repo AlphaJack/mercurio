@@ -146,8 +146,7 @@ const UNSIZED_BODY: usize = 1024 * 1024;
 const BUDGET_UNIT: usize = 1024;
 
 impl App {
-    /// Answer one request from `remote`: within the request and body budgets, `/notify/` as `/notify`, the body read
-    /// within the I/O timeout.
+    /// Answer one request from `remote`: within the request and body budgets, the body read within the I/O timeout.
     pub(crate) async fn call<B>(
         &self,
         request: hyper::Request<B>,
@@ -165,7 +164,6 @@ impl App {
         let Ok(_charge) = self.bodies.clone().try_acquire_many_owned(units) else { return Ok(busy()) };
         let started = Instant::now();
         let (mut parts, body) = request.into_parts();
-        parts.uri = without_trailing_slash(&parts.uri);
         parts.extensions.insert(remote);
         let header = |name: &str| parts.headers.get(name).and_then(|v| v.to_str().ok());
         let exchange = Arc::new(Exchange {
@@ -216,20 +214,6 @@ impl tower::Service<hyper::Request<hyper::body::Incoming>> for Connection {
         let (app, remote) = (self.app.clone(), self.remote);
         Box::pin(async move { app.call(request, remote).await })
     }
-}
-
-/// apprise-api's routes end in `/?`: `/notify/` is `/notify`.
-fn without_trailing_slash(uri: &hyper::Uri) -> hyper::Uri {
-    let path = uri.path();
-    if path.len() < 2 || !path.ends_with('/') {
-        return uri.clone();
-    }
-    let trimmed = path.trim_end_matches('/');
-    let target = match uri.query() {
-        Some(q) => format!("{trimmed}?{q}"),
-        None => trimmed.to_owned(),
-    };
-    target.parse().unwrap_or_else(|_| uri.clone())
 }
 
 /// An empty answer.
