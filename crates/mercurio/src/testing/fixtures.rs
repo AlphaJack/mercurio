@@ -34,6 +34,7 @@
 mod comparators;
 pub mod desktop;
 pub mod events;
+mod recording;
 mod runner;
 pub mod socket;
 pub mod stream;
