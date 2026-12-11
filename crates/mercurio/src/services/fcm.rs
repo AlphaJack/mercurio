@@ -7,8 +7,8 @@
 //! - The key file must be local (a path or `file://`); only RSA service account keys are supported (Apprise fails on others as well).
 //! - Legacy mode (server API key, `fcm/send`) defaults on in Apprise when no key file is given, while mercurio rejects such URLs and `?mode=legacy`: Google shut that API down in July 2024. Only the HTTP v1 API is used.
 
-use ring::rand::SystemRandom;
-use ring::signature::{RSA_PKCS1_SHA256, RsaKeyPair};
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::signature::{RSA_PKCS1_SHA256, RsaKeyPair};
 use serde_json::{Map, Value, json};
 
 use super::_keys::{json_full_update, local_file_ops, pem_decode, read_local_file};
@@ -224,9 +224,9 @@ fn jwt_assertion(sa: &ServiceAccount, now: u64) -> Option<String> {
     })
     .to_string();
     let signing_input = format!("{}.{}", b64_url_nopad(header.as_bytes()), b64_url_nopad(payload.as_bytes()));
-    let mut sig = vec![0u8; sa.key.public().modulus_len()];
-    // ring's `SecureRandom` is sealed, so the transport's Env can not stand in; RSA PKCS#1 v1.5 signatures do not depend on it (it only blinds the key).
-    #[expect(clippy::disallowed_methods, reason = "ring's SecureRandom is sealed; the signature does not depend on it")]
+    let mut sig = vec![0u8; sa.key.public_modulus_len()];
+    // aws-lc-rs's `SecureRandom` is sealed, so the transport's Env can not stand in; RSA PKCS#1 v1.5 signatures do not depend on it (it only blinds the key).
+    #[expect(clippy::disallowed_methods, reason = "aws-lc-rs's SecureRandom is sealed; the signature does not depend on it")]
     let rng = SystemRandom::new();
     sa.key.sign(&RSA_PKCS1_SHA256, &rng, signing_input.as_bytes(), &mut sig).ok()?;
     Some(format!("{signing_input}.{}", b64_url_nopad(&sig)))
@@ -353,7 +353,7 @@ impl Notify for Fcm {
 mod tests {
     use super::*;
     use crate::testing::file_context;
-    use ring::signature::{RSA_PKCS1_2048_8192_SHA256, UnparsedPublicKey};
+    use aws_lc_rs::signature::{RSA_PKCS1_2048_8192_SHA256, UnparsedPublicKey};
 
     fn data(name: &str) -> String {
         format!("{}/tests/fixtures/data/{name}", env!("CARGO_MANIFEST_DIR"))

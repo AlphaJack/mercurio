@@ -11,7 +11,7 @@
     else
       echo "sccache unavailable on this runner; building without it"
     fi
-- name: Put LLVM clang on PATH (ring needs it on aarch64-pc-windows-msvc)
+- name: Put LLVM clang on PATH (aws-lc-sys needs clang-cl on aarch64-pc-windows-msvc)
   if: runner.os == 'Windows' && runner.arch == 'ARM64'
   shell: bash
   run: printf '%s\n' 'C:\Program Files\LLVM\bin' >> "$GITHUB_PATH"
