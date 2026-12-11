@@ -19,7 +19,7 @@ use crate::transport::{
 };
 use client::{Client, StdDial};
 
-/// Real network I/O on `std::net` + rustls (ring): HTTP through the same client as the tokio transport.
+/// Real network I/O on `std::net` + rustls (aws-lc-rs): HTTP through the same client as the tokio transport.
 pub struct BlockingTransport {
     user_agent: String,
     client: Client,

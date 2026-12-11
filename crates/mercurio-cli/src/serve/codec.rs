@@ -313,7 +313,7 @@ pub(super) fn password_hash(secret: &str) -> String {
     };
     let iterations = NonZeroU32::new(PBKDF2_ITERATIONS).unwrap_or(NonZeroU32::MIN);
     let mut out = [0u8; 32];
-    ring::pbkdf2::derive(ring::pbkdf2::PBKDF2_HMAC_SHA256, iterations, salt.as_bytes(), secret.as_bytes(), &mut out);
+    aws_lc_rs::pbkdf2::derive(aws_lc_rs::pbkdf2::PBKDF2_HMAC_SHA256, iterations, salt.as_bytes(), secret.as_bytes(), &mut out);
     format!("pbkdf2_sha256${PBKDF2_ITERATIONS}${salt}${}", mercurio::__private::b64(&out))
 }
 
@@ -325,8 +325,8 @@ pub(super) fn password_check(secret: &str, encoded: &str) -> bool {
         return false;
     };
     let alg = match algo {
-        "pbkdf2_sha256" => ring::pbkdf2::PBKDF2_HMAC_SHA256,
-        "pbkdf2_sha1" => ring::pbkdf2::PBKDF2_HMAC_SHA1,
+        "pbkdf2_sha256" => aws_lc_rs::pbkdf2::PBKDF2_HMAC_SHA256,
+        "pbkdf2_sha1" => aws_lc_rs::pbkdf2::PBKDF2_HMAC_SHA1,
         _ => return false,
     };
     let (Some(iterations), Some(expected)) =
@@ -334,7 +334,7 @@ pub(super) fn password_check(secret: &str, encoded: &str) -> bool {
     else {
         return false;
     };
-    ring::pbkdf2::verify(alg, iterations, salt.as_bytes(), secret.as_bytes(), &expected).is_ok()
+    aws_lc_rs::pbkdf2::verify(alg, iterations, salt.as_bytes(), secret.as_bytes(), &expected).is_ok()
 }
 
 #[cfg(test)]

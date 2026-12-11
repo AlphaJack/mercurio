@@ -69,6 +69,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "048006790404103c488e6c5616b3e7e702a71292aadda08e8f7698a9e0d2eb53"
 dependencies = [
  "aws-lc-sys",
+ "untrusted 0.7.1",
  "zeroize",
 ]
 
@@ -477,16 +478,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "graviola"
-version = "0.4.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6544c0fd153728df3d9b4e9ff0137db211bd2922dc42fa818b86b19960ef12f"
-dependencies = [
- "cfg-if",
- "getrandom 0.4.4",
-]
-
-[[package]]
 name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -750,6 +741,7 @@ version = "0.2.5"
 dependencies = [
  "aes",
  "argon2",
+ "aws-lc-rs",
  "base64",
  "blake2",
  "bytes",
@@ -768,9 +760,7 @@ dependencies = [
  "quick-xml",
  "regex",
  "regex-lite",
- "ring",
  "rustls",
- "rustls-graviola",
  "salsa20",
  "saphyr-parser",
  "serde_json",
@@ -784,6 +774,7 @@ dependencies = [
 name = "mercurio-cli"
 version = "0.2.5"
 dependencies = [
+ "aws-lc-rs",
  "clap",
  "futures-util",
  "honig",
@@ -792,7 +783,6 @@ dependencies = [
  "hyper-util",
  "log",
  "mercurio",
- "ring",
  "serde",
  "serde_json",
  "tokio",
@@ -1038,7 +1028,7 @@ dependencies = [
  "cfg-if",
  "getrandom 0.2.17",
  "libc",
- "untrusted",
+ "untrusted 0.9.0",
  "windows-sys 0.52.0",
 ]
 
@@ -1079,16 +1069,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rustls-graviola"
-version = "0.4.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "79daba81c4eb8e5ff0cd7288a6b04ea571a5a8ecbc04e2f5d3361955b0293893"
-dependencies = [
- "graviola",
- "rustls",
-]
-
-[[package]]
 name = "rustls-pki-types"
 version = "1.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1106,7 +1086,7 @@ dependencies = [
  "aws-lc-rs",
  "ring",
  "rustls-pki-types",
- "untrusted",
+ "untrusted 0.9.0",
 ]
 
 [[package]]
@@ -1505,6 +1485,12 @@ dependencies = [
  "crypto-common",
  "ctutils",
 ]
+
+[[package]]
+name = "untrusted"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a156c684c91ea7d62626509bce3cb4e1d9ed5c4d978f7b4352658f96a4c26b4a"
 
 [[package]]
 name = "untrusted"

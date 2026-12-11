@@ -1,4 +1,4 @@
-//! OpenPGP for e-mail and Delta Chat (`?pgp=`), written in-house on `ring` (RFC 9580): what the parts share (ASCII armor, packets, MPIs, big-number reduction). Signing is in `sign`, encryption in `encrypt`, key generation and the Autocrypt header in `keys`, Web Key Directory lookups in `wkd`.
+//! OpenPGP for e-mail and Delta Chat (`?pgp=`), written in-house on `aws-lc-rs` (RFC 9580): what the parts share (ASCII armor, packets, MPIs, big-number reduction). Signing is in `sign`, encryption in `encrypt`, key generation and the Autocrypt header in `keys`, Web Key Directory lookups in `wkd`.
 
 mod packets;
 use packets::{algorithm_name, armor, big_mod, dearmor, first_packet, limbs, magnitude, minus_one, mpi, next_packet, packet, put_mpi};

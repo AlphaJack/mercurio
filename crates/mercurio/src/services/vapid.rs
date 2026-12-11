@@ -13,10 +13,10 @@ use std::mem::take;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use ring::agreement::{ECDH_P256, EphemeralPrivateKey, UnparsedPublicKey, agree_ephemeral};
-use ring::rand::SystemRandom;
-use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
-use ring::{aead, hkdf};
+use aws_lc_rs::agreement::{ECDH_P256, EphemeralPrivateKey, UnparsedPublicKey, agree_ephemeral};
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
+use aws_lc_rs::{aead, hkdf};
 use serde_json::{Value, json};
 
 use super::_keys::{local_file_ops, p256_keys_from_der, pem_decode, read_local_file, remote_fetches};
@@ -188,9 +188,9 @@ struct Subscription {
     auth_secret: Vec<u8>,
 }
 
-/// ring's generator, for the key generation, ECDH and ECDSA calls that take one. ring's `SecureRandom` is sealed, so the transport's [`Env`] can not stand in; the salt and the timestamps still come from it.
-#[expect(clippy::disallowed_methods, reason = "ring's SecureRandom is sealed")]
-fn ring_rng() -> SystemRandom {
+/// The system generator, for the key generation, ECDH and ECDSA calls that take one. aws-lc-rs's `SecureRandom` is sealed, so the transport's [`Env`] can not stand in; the salt and the timestamps still come from it.
+#[expect(clippy::disallowed_methods, reason = "aws-lc-rs's SecureRandom is sealed")]
+fn system_rng() -> SystemRandom {
     SystemRandom::new()
 }
 
@@ -317,9 +317,9 @@ fn pow_mod(base: &U256, exp: &U256) -> U256 {
 }
 
 fn valid_p256_point(point: &[u8]) -> bool {
-    let rng = ring_rng();
+    let rng = system_rng();
     let Ok(eph) = EphemeralPrivateKey::generate(&ECDH_P256, &rng) else { return false };
-    agree_ephemeral(eph, &UnparsedPublicKey::new(&ECDH_P256, point), |_| ()).is_ok()
+    agree_ephemeral(eph, &UnparsedPublicKey::new(&ECDH_P256, point), (), |_| Ok(())).is_ok()
 }
 
 fn load_subscription(content: &Value) -> Option<Subscription> {
@@ -417,10 +417,10 @@ fn encrypt_with(
 
 /// Encrypt one message for a subscription (RFC 8291, `aes128gcm`).
 fn encrypt_webpush(message: &[u8], ua_public: &[u8], auth: &[u8], env: &dyn Env) -> Option<Vec<u8>> {
-    let rng = ring_rng();
+    let rng = system_rng();
     let eph = EphemeralPrivateKey::generate(&ECDH_P256, &rng).ok()?;
     let as_public = eph.compute_public_key().ok()?.as_ref().to_vec();
-    let shared = agree_ephemeral(eph, &UnparsedPublicKey::new(&ECDH_P256, ua_public), |s| s.to_vec()).ok()?;
+    let shared = agree_ephemeral(eph, &UnparsedPublicKey::new(&ECDH_P256, ua_public), (), |s| Ok(s.to_vec())).ok()?;
     let mut salt = [0u8; 16];
     env.fill_random(&mut salt);
     encrypt_with(&shared, ua_public, &as_public, auth, &salt, message)
@@ -438,7 +438,6 @@ fn load_signing_key(ctx: &Context<'_>, spec: &str) -> Option<EcdsaKeyPair> {
         &ECDSA_P256_SHA256_FIXED_SIGNING,
         &private,
         &public,
-        &ring_rng(),
     )
     .ok()
 }
@@ -459,8 +458,8 @@ fn stored_key(ctx: &Context<'_>, dir: &Path) -> Option<(EcdsaKeyPair, Plan)> {
     if let Some(found) = PRIVATE_KEY_FILES.iter().map(|f| dir.join(f)).find(|p| is_file(ctx, p)) {
         return Some((load_signing_key(ctx, found.to_str()?)?, Plan::Done));
     }
-    let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &ring_rng()).ok()?;
-    let key = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &ring_rng()).ok()?;
+    let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &system_rng()).ok()?;
+    let key = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref()).ok()?;
     let mut spki = SPKI_P256_PREFIX.to_vec();
     spki.extend_from_slice(key.public_key().as_ref());
     let write = |name: &str, label: &str, der: &[u8]| FileOp::WriteAtomic {
@@ -493,7 +492,7 @@ fn jwt_token(key: &EcdsaKeyPair, audience: &str, subscriber: &str, now: u64) -> 
     let payload =
         json!({"aud": audience, "exp": now + JWT_EXPIRATION_SECS, "sub": format!("mailto:{subscriber}")}).to_string();
     let input = format!("{}.{}", b64_url_nopad(header.as_bytes()), b64_url_nopad(payload.as_bytes()));
-    let sig = key.sign(&ring_rng(), input.as_bytes()).ok()?;
+    let sig = key.sign(&system_rng(), input.as_bytes()).ok()?;
     Some(format!("{input}.{}", b64_url_nopad(sig.as_ref())))
 }
 
@@ -641,7 +640,7 @@ fn is_file(ctx: &Context<'_>, path: &Path) -> bool {
 mod tests {
     use super::*;
     use crate::testing::{FakeTransport, file_context};
-    use ring::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey as SigKey};
+    use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey as SigKey};
 
     fn b64d(s: &str) -> Vec<u8> {
         b64_url_decode(s).unwrap()
@@ -691,14 +690,14 @@ mod tests {
 
     #[test]
     fn round_trip() {
-        let rng = ring_rng();
+        let rng = system_rng();
         let ua = EphemeralPrivateKey::generate(&ECDH_P256, &rng).unwrap();
         let ua_public = ua.compute_public_key().unwrap().as_ref().to_vec();
         let auth = [9u8; 16];
         let msg = "héllo 🦀 web push".as_bytes();
         let body = encrypt_webpush(msg, &ua_public, &auth, crate::testing::test_env()).unwrap();
         let as_public = body[21..21 + 65].to_vec();
-        let shared = agree_ephemeral(ua, &UnparsedPublicKey::new(&ECDH_P256, &as_public), |s| s.to_vec()).unwrap();
+        let shared = agree_ephemeral(ua, &UnparsedPublicKey::new(&ECDH_P256, &as_public), (), |s| Ok(s.to_vec())).unwrap();
         assert_eq!(decrypt_with(&shared, &ua_public, &auth, &body), msg);
     }
 
@@ -792,7 +791,7 @@ mod tests {
 
     #[test]
     fn expands_points_ring_generates() {
-        let rng = ring_rng();
+        let rng = system_rng();
         for _ in 0..32 {
             let key = EphemeralPrivateKey::generate(&ECDH_P256, &rng).unwrap();
             let full = key.compute_public_key().unwrap().as_ref().to_vec();

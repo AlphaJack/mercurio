@@ -300,7 +300,7 @@ fn pkesk(recipient: &Recipient, fingerprint: &[u8; 20], session: &[u8], env: &dy
             let input = [&[0, 0, 0, 1], shared.as_slice(), &param].concat();
             let derived = Zeroizing::new(match hash {
                 8 => crypto::sha256(&input),
-                9 => ring::digest::digest(&ring::digest::SHA384, &input).as_ref().to_vec(),
+                9 => aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA384, &input).as_ref().to_vec(),
                 10 => crypto::sha512(&input),
                 _ => return None,
             });

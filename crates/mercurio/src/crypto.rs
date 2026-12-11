@@ -1,7 +1,7 @@
-//! Hashing, MACs and encodings backed by `ring` (already linked for TLS), so services need no extra crates for common signatures.
+//! Hashing, MACs and encodings backed by `aws-lc-rs` (already linked for TLS), so services need no extra crates for common signatures.
 
 use base64::Engine;
-use ring::{digest, hmac};
+use aws_lc_rs::{digest, hmac};
 
 /// Format 16 random bytes as an RFC 4122 version 4 UUID (see [`crate::Env::uuid4`]).
 pub(crate) fn uuid_v4(mut b: [u8; 16]) -> String {
@@ -39,7 +39,7 @@ pub(crate) fn sha512(data: &[u8]) -> Vec<u8> {
     digest::digest(&digest::SHA512, data).as_ref().to_vec()
 }
 
-/// MD5 digest (RFC 1321; legacy logins only). `ring` has no MD5, and the RustCrypto crate would add a dozen crates for these few lines.
+/// MD5 digest (RFC 1321; legacy logins only). `aws-lc-rs` has no MD5, and the RustCrypto crate would add a dozen crates for these few lines.
 pub(crate) fn md5(data: &[u8]) -> [u8; 16] {
     const S: [u32; 64] = [
         7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14,
