@@ -319,7 +319,7 @@ fn pow_mod(base: &U256, exp: &U256) -> U256 {
 fn valid_p256_point(point: &[u8]) -> bool {
     let rng = system_rng();
     let Ok(eph) = EphemeralPrivateKey::generate(&ECDH_P256, &rng) else { return false };
-    agree_ephemeral(eph, &UnparsedPublicKey::new(&ECDH_P256, point), (), |_| Ok(())).is_ok()
+    agree_ephemeral(eph, UnparsedPublicKey::new(&ECDH_P256, point), (), |_| Ok(())).is_ok()
 }
 
 fn load_subscription(content: &Value) -> Option<Subscription> {
@@ -420,7 +420,7 @@ fn encrypt_webpush(message: &[u8], ua_public: &[u8], auth: &[u8], env: &dyn Env)
     let rng = system_rng();
     let eph = EphemeralPrivateKey::generate(&ECDH_P256, &rng).ok()?;
     let as_public = eph.compute_public_key().ok()?.as_ref().to_vec();
-    let shared = agree_ephemeral(eph, &UnparsedPublicKey::new(&ECDH_P256, ua_public), (), |s| Ok(s.to_vec())).ok()?;
+    let shared = agree_ephemeral(eph, UnparsedPublicKey::new(&ECDH_P256, ua_public), (), |s| Ok(s.to_vec())).ok()?;
     let mut salt = [0u8; 16];
     env.fill_random(&mut salt);
     encrypt_with(&shared, ua_public, &as_public, auth, &salt, message)
@@ -697,7 +697,7 @@ mod tests {
         let msg = "héllo 🦀 web push".as_bytes();
         let body = encrypt_webpush(msg, &ua_public, &auth, crate::testing::test_env()).unwrap();
         let as_public = body[21..21 + 65].to_vec();
-        let shared = agree_ephemeral(ua, &UnparsedPublicKey::new(&ECDH_P256, &as_public), (), |s| Ok(s.to_vec())).unwrap();
+        let shared = agree_ephemeral(ua, UnparsedPublicKey::new(&ECDH_P256, &as_public), (), |s| Ok(s.to_vec())).unwrap();
         assert_eq!(decrypt_with(&shared, &ua_public, &auth, &body), msg);
     }
 

@@ -1,7 +1,7 @@
 //! Hashing, MACs and encodings backed by `aws-lc-rs` (already linked for TLS), so services need no extra crates for common signatures.
 
-use base64::Engine;
 use aws_lc_rs::{digest, hmac};
+use base64::Engine;
 
 /// Format 16 random bytes as an RFC 4122 version 4 UUID (see [`crate::Env::uuid4`]).
 pub(crate) fn uuid_v4(mut b: [u8; 16]) -> String {
