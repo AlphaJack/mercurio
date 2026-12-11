@@ -16,7 +16,7 @@ use syn::{
     visit::{self, Visit},
 };
 
-use super::is_test;
+use super::support::is_test;
 
 /// The packages whose `src` is checked.
 const PACKAGES: &[&str] = &["crates/mercurio", "crates/mercurio-cli", "xtask"];
@@ -257,7 +257,7 @@ impl<'ast> Visit<'ast> for Visitor<'_> {
 
 /// What each package's `src` holds. A package cannot call another's private helpers, so each is checked alone.
 fn found() -> Vec<Found> {
-    let sources = super::all_sources();
+    let sources = super::support::all_sources();
     PACKAGES
         .iter()
         .map(|p| {

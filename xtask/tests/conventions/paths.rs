@@ -75,7 +75,7 @@ impl<'ast> Visit<'ast> for Slashed {
 #[test]
 fn paths_are_joined_a_component_at_a_time() {
     let mut found = Vec::new();
-    for (file, text) in super::all_sources() {
+    for (file, text) in super::support::all_sources() {
         let mut slashed = Slashed::default();
         slashed.visit_file(&syn::parse_file(&text).unwrap());
         found.extend(slashed.0.into_iter().map(|line| format!("{file}:{line}")));
