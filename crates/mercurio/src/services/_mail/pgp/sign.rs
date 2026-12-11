@@ -1,9 +1,9 @@
 //! Detached signatures (RFC 3156): the v4 secret key packet of an Ed25519 key in GnuPG's EdDSA encoding (algorithm 22) or of an RSA key (algorithms 1 and 3, 2048 to 8192 bits), and a v4 binary-document signature over SHA-256. Other keys are refused with their algorithm named.
 //!
-//! An RSA key is handed to `ring` as PKCS#1: OpenPGP keeps `u = p⁻¹ mod q`, so `p` and `q` trade places and `u` becomes PKCS#1's `q⁻¹ mod p` as it is; only `d mod (p − 1)` and `d mod (q − 1)` are computed, by a reduction that runs the same steps whatever the secret values.
+//! An RSA key is handed to `aws-lc-rs` as PKCS#1: OpenPGP keeps `u = p⁻¹ mod q`, so `p` and `q` trade places and `u` becomes PKCS#1's `q⁻¹ mod p` as it is; only `d mod (p − 1)` and `d mod (q − 1)` are computed, by a reduction that runs the same steps whatever the secret values.
 
-use ring::rand::SystemRandom;
-use ring::signature::{Ed25519KeyPair, RSA_PKCS1_SHA256, RsaKeyPair};
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::signature::{Ed25519KeyPair, RSA_PKCS1_SHA256, RsaKeyPair};
 use zeroize::Zeroizing;
 
 use super::*;
@@ -204,10 +204,10 @@ pub(super) fn signature_packet(key: &Key, sig_type: u8, hashed_extra: &[u8], pre
             put_mpi(&mut body, r);
             put_mpi(&mut body, s);
         }
-        // RSA PKCS#1 v1.5 over SHA-256, hashed by ring from the same bytes.
+        // RSA PKCS#1 v1.5 over SHA-256, hashed by aws-lc-rs from the same bytes.
         Signer::Rsa(pair) => {
-            let mut sig = vec![0u8; pair.public().modulus_len()];
-            #[expect(clippy::disallowed_methods, reason = "ring's SecureRandom is sealed; the signature does not depend on it")]
+            let mut sig = vec![0u8; pair.public_modulus_len()];
+            #[expect(clippy::disallowed_methods, reason = "aws-lc-rs's SecureRandom is sealed; the signature does not depend on it")]
             let rng = SystemRandom::new();
             pair.sign(&RSA_PKCS1_SHA256, &rng, &signed, &mut sig).ok().ok_or(SignError::Failed)?;
             put_mpi(&mut body, &sig);
@@ -226,7 +226,7 @@ pub(crate) fn sign(key: &[u8], data: &[u8], env: &dyn Env) -> Result<(String, &'
 
 #[cfg(test)]
 mod tests {
-    use ring::signature::{ED25519, KeyPair, RSA_PKCS1_2048_8192_SHA256, UnparsedPublicKey};
+    use aws_lc_rs::signature::{ED25519, KeyPair, RSA_PKCS1_2048_8192_SHA256, UnparsedPublicKey};
 
     use super::*;
 
@@ -265,8 +265,8 @@ mod tests {
             Signer::Rsa(pair) => {
                 let (s, _) = mpi(&rest[2..]).unwrap();
                 let signed = [data, hashed, &[4, 0xff], &trailer].concat();
-                let public = UnparsedPublicKey::new(&RSA_PKCS1_2048_8192_SHA256, pair.public().as_ref().to_vec());
-                public.verify(&signed, &pad(s, pair.public().modulus_len())).expect("RSA signature");
+                let public = UnparsedPublicKey::new(&RSA_PKCS1_2048_8192_SHA256, pair.public_key().as_ref().to_vec());
+                public.verify(&signed, &pad(s, pair.public_modulus_len())).expect("RSA signature");
             }
         }
     }

@@ -2,8 +2,8 @@
 //!
 //! The store key is the associated data, so a sealed value cannot be moved to another key. A value written before sealing existed is read as it is and sealed again. One that no longer opens (the password changed) is dropped, and the device starts over with new keys, as on a first run.
 
-use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
-use ring::hkdf;
+use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
+use aws_lc_rs::hkdf;
 use serde_json::{Value, json};
 
 use super::super::{CACHE_EXPIRY, Session, has_value};

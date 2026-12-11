@@ -109,7 +109,7 @@ pub(crate) fn hkdf_sha256(ikm: &[u8], len: usize, salt: Option<&[u8]>, info: &[u
 }
 
 pub(crate) fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
-    let tag = ring::hmac::sign(&ring::hmac::Key::new(ring::hmac::HMAC_SHA256, key), data);
+    let tag = aws_lc_rs::hmac::sign(&aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, key), data);
     let mut out = [0u8; 32];
     out.copy_from_slice(tag.as_ref());
     out
@@ -137,7 +137,7 @@ pub(crate) fn random32(env: &dyn Env) -> [u8; 32] {
 }
 
 pub(crate) fn sha256(data: &[u8]) -> [u8; 32] {
-    let d = ring::digest::digest(&ring::digest::SHA256, data);
+    let d = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, data);
     let mut out = [0u8; 32];
     out.copy_from_slice(d.as_ref());
     out

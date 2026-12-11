@@ -1,8 +1,8 @@
 //! End-to-end encryption: the outbound halves of Olm and Megolm, device-key signing/verification and attachment encryption.
 //!
-//! Primitives: Ed25519, HMAC-SHA-256 and SHA-256 from `ring`; X25519 from `curve25519-dalek` (ring's X25519 keys are ephemeral-only and cannot be persisted); AES-256 (CBC with PKCS#7, CTR) from `aes`; HKDF-SHA-256 on top of ring's HMAC.
+//! Primitives: Ed25519, HMAC-SHA-256 and SHA-256 from `aws-lc-rs`; X25519 from `curve25519-dalek`; AES-256 (CBC with PKCS#7, CTR) from `aes`; HKDF-SHA-256 on top of aws-lc-rs's HMAC.
 //!
-//! Private keys, chain/ratchet keys, X25519 shared secrets and HKDF outputs are wiped when dropped (`zeroize`); ring's expanded Ed25519 key pair and the AES key schedule are not. The pickled state is sealed in the store (see `vault`).
+//! Private keys, chain/ratchet keys, X25519 shared secrets and HKDF outputs are wiped when dropped (`zeroize`); aws-lc-rs's Ed25519 key pair and the AES key schedule are not. The pickled state is sealed in the store (see `vault`).
 //!
 //! References: <https://gitlab.matrix.org/matrix-org/olm/-/blob/master/docs/olm.md>, <https://gitlab.matrix.org/matrix-org/olm/-/blob/master/docs/megolm.md>, <https://spec.matrix.org/v1.11/client-server-api/#end-to-end-encryption>.
 
@@ -24,7 +24,7 @@ pub(crate) use primitives::{aes_cbc_encrypt, aes_ctr, b64dec, b64enc, canonical_
 use primitives::split_keys;
 use aes::Aes256;
 use curve25519_dalek::montgomery::MontgomeryPoint;
-use ring::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
+use aws_lc_rs::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
 use serde_json::{Map, Value, json};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -90,7 +90,7 @@ impl Drop for SigningKey {
 
 impl SigningKey {
     // Ring rejects only seeds whose length is not 32 bytes; `random32()` is `[u8; 32]`.
-    #[expect(clippy::expect_used, reason = "ring rejects only seeds whose length is not 32 bytes")]
+    #[expect(clippy::expect_used, reason = "aws-lc-rs rejects only seeds whose length is not 32 bytes")]
     pub(crate) fn generate(env: &dyn Env) -> Self {
         Self::from_seed(random32(env)).expect("valid seed")
     }
