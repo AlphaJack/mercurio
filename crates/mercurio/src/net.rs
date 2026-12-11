@@ -72,9 +72,21 @@ pub(crate) fn server_name(host: &str) -> Result<ServerName<'static>> {
     ServerName::try_from(host.to_owned()).map_err(|e| Error::transport(format!("invalid TLS server name {host}: {e}")))
 }
 
+/// The TLS cryptography: graviola on the architectures it supports.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+fn crypto_provider() -> rustls::crypto::CryptoProvider {
+    rustls_graviola::default_provider()
+}
+
+/// The TLS cryptography: aws-lc-rs where graviola has no implementation, such as armv7.
+#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+fn crypto_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::aws_lc_rs::default_provider()
+}
+
 /// Client TLS config: [`ca_bundle`], else the Mozilla roots (feature `bundle-certificates`); no verification when asked.
 pub(crate) fn tls_config(verify: bool) -> std::result::Result<Arc<ClientConfig>, rustls::Error> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(crypto_provider());
     let builder = ClientConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions()?;
     let config = if verify {
         let mut roots = RootCertStore::empty();
@@ -260,5 +272,20 @@ mod channel_binding_tests {
         assert_eq!(server_end_point(&ecdsa_512), Some(crate::crypto::sha512(&ecdsa_512)));
         assert_eq!(server_end_point(&cert(&[0x2b, 0x65, 0x70])), None, "Ed25519 is undefined");
         assert_eq!(server_end_point(&[0x30, 0x05, 0x01]), None, "truncated");
+    }
+}
+
+#[cfg(test)]
+mod tls_tests {
+    use super::*;
+
+    /// TLS prefers the hybrid post-quantum key exchange, which ring lacks.
+    #[test]
+    fn key_exchange_is_post_quantum_first() {
+        for verify in [true, false] {
+            let config = tls_config(verify).unwrap();
+            let first = config.crypto_provider().kx_groups.first().map(|g| g.name());
+            assert_eq!(first, Some(rustls::NamedGroup::X25519MLKEM768), "verify: {verify}");
+        }
     }
 }
