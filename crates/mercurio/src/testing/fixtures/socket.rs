@@ -4,7 +4,7 @@
 
 use serde_json::{Map, Value, json};
 
-use super::events::{Comparator, Recorder, Session};
+use super::recording::{Comparator, Recorder, Session};
 use crate::testing::ScriptedConn;
 
 type Events = Recorder;

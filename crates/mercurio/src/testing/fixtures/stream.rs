@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use crate::re::Regex;
 use serde_json::{Value, json};
 
-use super::events::{Comparator, Log};
+use super::recording::{Comparator, Log};
 use crate::testing::{FakeTransport, ScriptedConn};
 
 /// Connection scripts (`greeting` / `replies` / `refuse`) in case order.

@@ -1,6 +1,6 @@
 //! The comparators of the services that record events instead of HTTP requests.
 
-use super::events::Comparator;
+use super::recording::Comparator;
 
 const BUILTIN: &[Comparator] = &[
     super::socket::SMTP,
@@ -18,6 +18,6 @@ const BUILTIN: &[Comparator] = &[
 ];
 
 /// The comparator for a fixture's `service`, if it records events.
-pub(super) fn comparator(service: &str) -> Option<&'static Comparator> {
+pub fn comparator(service: &str) -> Option<&'static Comparator> {
     BUILTIN.iter().find(|c| c.services.contains(&service))
 }
