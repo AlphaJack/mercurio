@@ -56,7 +56,7 @@ pub trait Env: Send + Sync + fmt::Debug {
     }
 }
 
-/// The real clock and the operating system's secure random generator (through `ring`).
+/// The real clock and the operating system's secure random generator (through `aws-lc-rs`).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SystemEnv;
 
@@ -72,8 +72,8 @@ impl Env for SystemEnv {
     )]
     #[expect(clippy::disallowed_methods, reason = "the system environment reads the OS random generator")]
     fn fill_random(&self, buf: &mut [u8]) {
-        use ring::rand::SecureRandom;
-        ring::rand::SystemRandom::new().fill(buf).expect("system RNG available");
+        use aws_lc_rs::rand::SecureRandom;
+        aws_lc_rs::rand::SystemRandom::new().fill(buf).expect("system RNG available");
     }
 }
 

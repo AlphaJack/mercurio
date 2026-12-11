@@ -4,7 +4,7 @@
 
 use aes::Aes192;
 use aes::cipher::{BlockCipherEncrypt, KeyInit};
-use ring::aead;
+use aws_lc_rs::aead;
 use serde_json::{Value, json};
 
 use crate::env::Env;
@@ -181,7 +181,7 @@ fn parse(u: &ParsedUrl) -> Result<Box<dyn Notify>> {
     }))
 }
 
-/// AES-GCM encrypt with a 16/24/32 byte key; ciphertext has the tag appended. AES-128 and AES-256 go through `ring`; `ring` has no AES-192, so that one is [`aes192_gcm_seal`].
+/// AES-GCM encrypt with a 16/24/32 byte key; ciphertext has the tag appended. AES-128 and AES-256 go through `aws-lc-rs`; AES-192 is [`aes192_gcm_seal`].
 fn aes_gcm_encrypt(key: &[u8], iv: &[u8], plaintext: &[u8]) -> Option<Vec<u8>> {
     let iv: [u8; 12] = iv.try_into().ok()?;
     let alg = match key.len() {
@@ -247,7 +247,7 @@ fn gf128_mul(x: u128, y: u128) -> u128 {
     z
 }
 
-/// Inverse of [`aes_gcm_encrypt`] (tests), through `ring` for AES-128/256 and by re-sealing for AES-192.
+/// Inverse of [`aes_gcm_encrypt`] (tests), through `aws-lc-rs` for AES-128/256 and by re-sealing for AES-192.
 #[cfg(test)]
 fn aes_gcm_decrypt(key: &[u8], iv: &[u8], ciphertext: &[u8]) -> Option<Vec<u8>> {
     let iv: [u8; 12] = iv.try_into().ok()?;
@@ -397,7 +397,7 @@ mod tests {
 
     #[test]
     fn gcm_matches_ring_on_every_length() {
-        // The in-house GCM over AES-128 against ring's, for every length across a few blocks (partial last blocks included).
+        // The in-house GCM over AES-128 against aws-lc-rs's, for every length across a few blocks (partial last blocks included).
         let key = [7u8; 16];
         let cipher = aes::Aes128::new_from_slice(&key).unwrap();
         for len in 0..70 {
@@ -407,7 +407,7 @@ mod tests {
         }
     }
 
-    /// [`gcm_seal`] over AES-128, to check it against ring.
+    /// [`gcm_seal`] over AES-128, to check it against aws-lc-rs.
     fn gcm_seal_with(cipher: &aes::Aes128, iv: &[u8; 12], plaintext: &[u8]) -> Vec<u8> {
         let encrypt = |block: [u8; 16]| {
             let mut b = block.into();

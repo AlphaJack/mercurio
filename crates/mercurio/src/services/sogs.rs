@@ -3,7 +3,7 @@
 //! Every request is authenticated with the `X-SOGS-*` headers: an Ed25519 signature (by the bot's seed) over the server key, a random nonce, the timestamp, method, path and the BLAKE2b-512 hash of the body.
 
 use blake2::{Blake2b512, Digest};
-use ring::signature::{Ed25519KeyPair, KeyPair};
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 
 use crate::crypto::{b64, hex};
 use crate::error::Error;
@@ -194,7 +194,7 @@ impl Notify for Sogs {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ring::signature::{ED25519, UnparsedPublicKey};
+    use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
 
     #[test]
     fn protobuf_message() {
