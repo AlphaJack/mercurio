@@ -195,3 +195,11 @@ fn xmpp_no_mechanism_fails() {
     let (d, _, _) = xmpp_once("xmpps://user:pass@example.com", &["X-OAUTH2"], "pass");
     assert!(!d.is_success());
 }
+
+/// `events::comparator` keeps the public path it had in 0.2.5.
+#[test]
+fn comparator_keeps_its_public_path() {
+    use mercurio::testing::fixtures::events::comparator;
+    assert!(comparator("email").is_some());
+    assert!(comparator("gotify").is_none());
+}
