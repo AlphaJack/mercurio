@@ -346,7 +346,10 @@ impl api::server::Api for Api {
         )
     }
 
-    async fn status_key(&self, req: ops::status_key::HandlerRequest<Self>) -> Result<ops::status_key::Response, api::ApiError> {
+    async fn status_key(
+        &self,
+        req: ops::status_key::HandlerRequest<Self>,
+    ) -> Result<ops::status_key::Response, api::ApiError> {
         let (p, ctx) = (req.params, &req.context);
         let call = Call::new(ctx);
         let health = server(self).status(&call, config_id(p.x_apprise_config_id.as_ref()), Some(p.key.as_str())).await;
@@ -365,7 +368,10 @@ impl api::server::Api for Api {
         Ok(ops::metrics::Response::Ok(server(self).metrics_page()))
     }
 
-    async fn notify_stateless(&self, req: ops::notify_stateless::HandlerRequest<Self>) -> Result<ops::notify_stateless::Response, api::ApiError> {
+    async fn notify_stateless(
+        &self,
+        req: ops::notify_stateless::HandlerRequest<Self>,
+    ) -> Result<ops::notify_stateless::Response, api::ApiError> {
         let (p, ctx) = (req.params, &req.context);
         use ops::notify_stateless::Body;
         let call = Call::new(ctx);
@@ -427,7 +433,10 @@ impl api::server::Api for Api {
         answer(server(self).notify(&call, p.key.as_str(), h, input).await.map(Into::into))
     }
 
-    async fn list_configs(&self, req: ops::list_configs::HandlerRequest<Self>) -> Result<ops::list_configs::Response, api::ApiError> {
+    async fn list_configs(
+        &self,
+        req: ops::list_configs::HandlerRequest<Self>,
+    ) -> Result<ops::list_configs::Response, api::ApiError> {
         let ctx = &req.context;
         use ops::list_configs::{OkBody, Response};
         let call = Call::new(ctx);
@@ -439,52 +448,82 @@ impl api::server::Api for Api {
         }))
     }
 
-    async fn config_alias(&self, req: ops::config_alias::HandlerRequest<Self>) -> Result<ops::config_alias::Response, api::ApiError> {
+    async fn config_alias(
+        &self,
+        req: ops::config_alias::HandlerRequest<Self>,
+    ) -> Result<ops::config_alias::Response, api::ApiError> {
         let (p, ctx) = (req.params, &req.context);
         stored!(self, ctx, config_alias, config_id(p.x_apprise_config_id.as_ref()), Some(p.key.as_str()))
     }
 
-    async fn get_config(&self, req: ops::get_config::HandlerRequest<Self>) -> Result<ops::get_config::Response, api::ApiError> {
+    async fn get_config(
+        &self,
+        req: ops::get_config::HandlerRequest<Self>,
+    ) -> Result<ops::get_config::Response, api::ApiError> {
         let (p, ctx) = (req.params, &req.context);
         stored!(self, ctx, get_config, config_id(p.x_apprise_config_id.as_ref()), Some(p.key.as_str()))
     }
 
-    async fn get_config_by_header(&self, req: ops::get_config_by_header::HandlerRequest<Self>) -> Result<ops::get_config_by_header::Response, api::ApiError> {
+    async fn get_config_by_header(
+        &self,
+        req: ops::get_config_by_header::HandlerRequest<Self>,
+    ) -> Result<ops::get_config_by_header::Response, api::ApiError> {
         let (p, ctx) = (req.params, &req.context);
         stored!(self, ctx, get_config_by_header, config_id(p.x_apprise_config_id.as_ref()), None)
     }
 
-    async fn add_config(&self, req: ops::add_config::HandlerRequest<Self>) -> Result<ops::add_config::Response, api::ApiError> {
+    async fn add_config(
+        &self,
+        req: ops::add_config::HandlerRequest<Self>,
+    ) -> Result<ops::add_config::Response, api::ApiError> {
         let (p, ctx) = (req.params, &req.context);
         saved!(self, ctx, add_config, p, Some(p.key.as_str()))
     }
 
-    async fn add_config_by_header(&self, req: ops::add_config_by_header::HandlerRequest<Self>) -> Result<ops::add_config_by_header::Response, api::ApiError> {
+    async fn add_config_by_header(
+        &self,
+        req: ops::add_config_by_header::HandlerRequest<Self>,
+    ) -> Result<ops::add_config_by_header::Response, api::ApiError> {
         let (p, ctx) = (req.params, &req.context);
         saved!(self, ctx, add_config_by_header, p, None)
     }
 
-    async fn delete_config(&self, req: ops::delete_config::HandlerRequest<Self>) -> Result<ops::delete_config::Response, api::ApiError> {
+    async fn delete_config(
+        &self,
+        req: ops::delete_config::HandlerRequest<Self>,
+    ) -> Result<ops::delete_config::Response, api::ApiError> {
         let (p, ctx) = (req.params, &req.context);
         deleted!(self, ctx, delete_config, config_id(p.x_apprise_config_id.as_ref()), Some(p.key.as_str()))
     }
 
-    async fn delete_config_by_header(&self, req: ops::delete_config_by_header::HandlerRequest<Self>) -> Result<ops::delete_config_by_header::Response, api::ApiError> {
+    async fn delete_config_by_header(
+        &self,
+        req: ops::delete_config_by_header::HandlerRequest<Self>,
+    ) -> Result<ops::delete_config_by_header::Response, api::ApiError> {
         let (p, ctx) = (req.params, &req.context);
         deleted!(self, ctx, delete_config_by_header, config_id(p.x_apprise_config_id.as_ref()), None)
     }
 
-    async fn move_config(&self, req: ops::move_config::HandlerRequest<Self>) -> Result<ops::move_config::Response, api::ApiError> {
+    async fn move_config(
+        &self,
+        req: ops::move_config::HandlerRequest<Self>,
+    ) -> Result<ops::move_config::Response, api::ApiError> {
         let (p, ctx) = (req.params, &req.context);
         moved!(self, ctx, move_config, p, Some(p.key.as_str()))
     }
 
-    async fn move_config_by_header(&self, req: ops::move_config_by_header::HandlerRequest<Self>) -> Result<ops::move_config_by_header::Response, api::ApiError> {
+    async fn move_config_by_header(
+        &self,
+        req: ops::move_config_by_header::HandlerRequest<Self>,
+    ) -> Result<ops::move_config_by_header::Response, api::ApiError> {
         let (p, ctx) = (req.params, &req.context);
         moved!(self, ctx, move_config_by_header, p, None)
     }
 
-    async fn get_auth(&self, req: ops::get_auth::HandlerRequest<Self>) -> Result<ops::get_auth::Response, api::ApiError> {
+    async fn get_auth(
+        &self,
+        req: ops::get_auth::HandlerRequest<Self>,
+    ) -> Result<ops::get_auth::Response, api::ApiError> {
         let (p, ctx) = (req.params, &req.context);
         let call = Call::new(ctx);
         answer(
@@ -495,7 +534,10 @@ impl api::server::Api for Api {
         )
     }
 
-    async fn get_auth_by_header(&self, req: ops::get_auth_by_header::HandlerRequest<Self>) -> Result<ops::get_auth_by_header::Response, api::ApiError> {
+    async fn get_auth_by_header(
+        &self,
+        req: ops::get_auth_by_header::HandlerRequest<Self>,
+    ) -> Result<ops::get_auth_by_header::Response, api::ApiError> {
         let (p, ctx) = (req.params, &req.context);
         let call = Call::new(ctx);
         answer(
@@ -506,7 +548,10 @@ impl api::server::Api for Api {
         )
     }
 
-    async fn set_auth(&self, req: ops::set_auth::HandlerRequest<Self>) -> Result<ops::set_auth::Response, api::ApiError> {
+    async fn set_auth(
+        &self,
+        req: ops::set_auth::HandlerRequest<Self>,
+    ) -> Result<ops::set_auth::Response, api::ApiError> {
         let (p, ctx) = (req.params, &req.context);
         auth_changed!(
             self,
@@ -519,12 +564,18 @@ impl api::server::Api for Api {
         )
     }
 
-    async fn set_auth_by_header(&self, req: ops::set_auth_by_header::HandlerRequest<Self>) -> Result<ops::set_auth_by_header::Response, api::ApiError> {
+    async fn set_auth_by_header(
+        &self,
+        req: ops::set_auth_by_header::HandlerRequest<Self>,
+    ) -> Result<ops::set_auth_by_header::Response, api::ApiError> {
         let (p, ctx) = (req.params, &req.context);
         auth_changed!(self, ctx, set_auth_by_header, set_auth, config_id(p.x_apprise_config_id.as_ref()), None, p.body)
     }
 
-    async fn delete_auth(&self, req: ops::delete_auth::HandlerRequest<Self>) -> Result<ops::delete_auth::Response, api::ApiError> {
+    async fn delete_auth(
+        &self,
+        req: ops::delete_auth::HandlerRequest<Self>,
+    ) -> Result<ops::delete_auth::Response, api::ApiError> {
         let (p, ctx) = (req.params, &req.context);
         auth_changed!(
             self,
@@ -536,17 +587,26 @@ impl api::server::Api for Api {
         )
     }
 
-    async fn delete_auth_by_header(&self, req: ops::delete_auth_by_header::HandlerRequest<Self>) -> Result<ops::delete_auth_by_header::Response, api::ApiError> {
+    async fn delete_auth_by_header(
+        &self,
+        req: ops::delete_auth_by_header::HandlerRequest<Self>,
+    ) -> Result<ops::delete_auth_by_header::Response, api::ApiError> {
         let (p, ctx) = (req.params, &req.context);
         auth_changed!(self, ctx, delete_auth_by_header, delete_auth, config_id(p.x_apprise_config_id.as_ref()), None)
     }
 
-    async fn json_urls(&self, req: ops::json_urls::HandlerRequest<Self>) -> Result<ops::json_urls::Response, api::ApiError> {
+    async fn json_urls(
+        &self,
+        req: ops::json_urls::HandlerRequest<Self>,
+    ) -> Result<ops::json_urls::Response, api::ApiError> {
         let (p, ctx) = (req.params, &req.context);
         urls!(self, ctx, json_urls, p, Some(p.key.as_str()))
     }
 
-    async fn json_urls_by_header(&self, req: ops::json_urls_by_header::HandlerRequest<Self>) -> Result<ops::json_urls_by_header::Response, api::ApiError> {
+    async fn json_urls_by_header(
+        &self,
+        req: ops::json_urls_by_header::HandlerRequest<Self>,
+    ) -> Result<ops::json_urls_by_header::Response, api::ApiError> {
         let (p, ctx) = (req.params, &req.context);
         urls!(self, ctx, json_urls_by_header, p, None)
     }

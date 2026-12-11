@@ -472,7 +472,13 @@ fn violation_fault(operation: Option<&str>, pointer: &str, message: &str) -> Fau
 }
 
 /// Counts every request and logs it as one line (see `docs/book/src/server.md`).
-fn record(server: &Server, method: &api::http::Method, exchange: &Exchange, response: &api::Response, elapsed: Duration) {
+fn record(
+    server: &Server,
+    method: &api::http::Method,
+    exchange: &Exchange,
+    response: &api::Response,
+    elapsed: Duration,
+) {
     let op = exchange.operation.get();
     let view = operation(op.map_or("", honig::Operation::name)).0;
     let status = response.status().as_u16();
