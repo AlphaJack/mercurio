@@ -1,12 +1,15 @@
 //! What a handler knows about the request it answers, and how it fails.
 //!
-//! [`Caller`] is who calls: what `authenticate` proved, refined when a handler checks a Config ID's login.
+//! [`Caller`] is who calls: what the gate found, refined when a handler checks a Config ID's login.
 //! [`Call`] is the rest a handler reads besides its typed parameters: what the client accepts, the client's address and
-//! the request's event. [`Fault`] is an error answer, which [`fault_response!`] turns into each operation's typed
+//! the request's [`Exchange`]. [`Fault`] is an error answer, which [`fault_response!`] turns into each operation's typed
 //! response.
 
 use std::net::SocketAddr;
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use serde_json::{Map, Value};
 
 use super::api::operations::responses;
 use super::api::{self, types};
@@ -30,7 +33,53 @@ impl<T: Clone> Slot<T> {
     }
 }
 
-/// Who is calling: the `Api::Principal`.
+/// One request as the router, the handler and the error answer share it: the request log's fields and what the
+/// error answer needs besides the `Rejection`.
+#[derive(Debug, Default)]
+pub(crate) struct Exchange {
+    /// The client asked for (or sent) JSON: error answers are JSON.
+    pub json: bool,
+    /// The `WWW-Authenticate` realm of a 401.
+    pub realm: String,
+    /// Bytes of the request body read so far: all of it once the handler runs.
+    pub body_bytes: Arc<AtomicUsize>,
+    /// The operation the request reached.
+    pub operation: Slot<Option<api::operations::Operation>>,
+    /// The kind of refusal, when the server refused the request itself.
+    pub error: Slot<Option<&'static str>>,
+    /// The fields handlers add to the request's log line (see `docs/book/src/server.md`).
+    pub notes: Mutex<Map<String, Value>>,
+}
+
+tokio::task_local! {
+    /// The request being answered: [`super::router::App::call`] sets it around the server.
+    pub(crate) static EXCHANGE: Arc<Exchange>;
+}
+
+impl Exchange {
+    /// The request being answered, or an empty one outside [`EXCHANGE`].
+    pub(crate) fn current() -> Arc<Exchange> {
+        EXCHANGE.try_with(Arc::clone).unwrap_or_default()
+    }
+
+    /// The body bytes read so far.
+    pub(crate) fn body_len(&self) -> usize {
+        self.body_bytes.load(Ordering::Relaxed)
+    }
+
+    /// Sets the field `key` of the log line.
+    pub(crate) fn set_note(&self, key: &str, value: impl serde::Serialize) {
+        let value = serde_json::to_value(value).unwrap_or(Value::Null);
+        self.notes.lock().unwrap_or_else(PoisonError::into_inner).insert(key.to_owned(), value);
+    }
+
+    /// The field `key` of the log line, when set and not null.
+    pub(crate) fn note(&self, key: &str) -> Option<Value> {
+        self.notes.lock().unwrap_or_else(PoisonError::into_inner).get(key).filter(|v| !v.is_null()).cloned()
+    }
+}
+
+/// Who is calling: what the gate found.
 #[derive(Debug, Default)]
 pub(crate) struct Caller {
     /// What the caller has proven, refined when a handler accepts a Config ID's login.
@@ -55,33 +104,34 @@ pub(super) struct Call<'a> {
     /// The body's size in bytes.
     pub body_len: usize,
     pub remote: Option<SocketAddr>,
-    event: &'a api::server::RequestEvent,
+    exchange: Arc<Exchange>,
 }
 
-/// Whoever no authentication step found: never the case, as `authenticate` always finds a [`Caller`].
+/// Whoever the gate found: never the case, as it always attaches a [`Caller`].
 static NOBODY: std::sync::LazyLock<Caller> = std::sync::LazyLock::new(Caller::default);
 
 impl<'a> Call<'a> {
-    pub(super) fn new(ctx: &'a api::server::Context<'_, Option<std::sync::Arc<Caller>>>) -> Self {
+    pub(super) fn new(ctx: &'a api::Context) -> Self {
         let header = |name: &str| ctx.headers().get(name).and_then(|v| v.to_str().ok());
         let accept = header("accept").map(str::trim).filter(|a| !a.is_empty());
         let content_type = media_type(header("content-type").unwrap_or(""));
+        let exchange = Exchange::current();
         let html_from = accept.map_or(content_type.as_str(), |a| a).to_ascii_lowercase();
         Call {
-            caller: ctx.principal.as_deref().unwrap_or(&NOBODY),
+            caller: ctx.extension::<Arc<Caller>>().map_or(&*NOBODY, AsRef::as_ref),
             json: wants_json(accept, &content_type),
             html: html_from.contains("text/*") || html_from.contains("text/html"),
             event_stream: accept.is_some_and(|a| a.split(',').any(|m| media_type(m) == "text/event-stream")),
-            remote: ctx.peer(),
-            event: ctx.event,
+            remote: ctx.client_addr(),
             content_type,
-            body_len: ctx.request.body().len(),
+            body_len: exchange.body_len(),
+            exchange,
         }
     }
 
-    /// Adds a field to the request's event (see `docs/book/src/server.md`).
+    /// Adds a field to the request's log line (see `docs/book/src/server.md`).
     pub(super) fn note(&self, key: &'static str, value: impl serde::Serialize) {
-        self.event.set(api::EventKey::new(key), value);
+        self.exchange.set_note(key, value);
     }
 
     /// The client's address, as the webhook and the logs show it.

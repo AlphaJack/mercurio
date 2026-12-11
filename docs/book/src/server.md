@@ -70,7 +70,7 @@ instead, with the same fields as keys, for log collectors:
 ```
 
 Keys are 1 to 128 letters, digits, `_` or `-`; a path with any other key is
-`404`. Paths work with or without a trailing slash. A known path with the
+`404`, and so is a path with a trailing slash. A known path with the
 wrong method returns `405` with an `Allow` header.
 
 `/details` describes each service as Apprise's `details()` does: URL

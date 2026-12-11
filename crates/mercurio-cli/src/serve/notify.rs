@@ -72,7 +72,11 @@ pub(super) enum Logs {
 pub(super) fn render(call: &Call<'_>, logs: &[LogEntry], error: Option<&str>) -> Logs {
     if call.json {
         let details: Vec<Vec<Value>> = logs.iter().map(LogEntry::row).collect();
-        return Logs::Json(types::NotifyResult { error: error.map(str::to_owned), details });
+        // Each row is three strings, as the spec asks: the check never fails.
+        return types::NotifyResultDetails::try_from(details).map_or_else(
+            |e| Logs::Text(e.to_string()),
+            |details| Logs::Json(types::NotifyResult { error: error.map(str::to_owned), details }),
+        );
     }
     if call.html {
         let mut html = String::from("<ul class=\"logs\">");
@@ -198,11 +202,11 @@ fn entry_logs(e: &mercurio::ReportEntry) -> Vec<LogEntry> {
 }
 
 /// One Server-Sent Event.
-pub(super) fn sse(event: types::StreamEventEvent, data: &Value) -> api::Sse<types::StreamEvent> {
-    api::Sse::Item(types::StreamEvent { event, data: data.to_string() })
+pub(super) fn sse(event: types::StreamEventEvent, data: &Value) -> honig::Sse<types::StreamEvent> {
+    honig::Sse::Item(types::StreamEvent { event, data: data.to_string() })
 }
 
-fn log_event(l: &LogEntry) -> api::Sse<types::StreamEvent> {
+fn log_event(l: &LogEntry) -> honig::Sse<types::StreamEvent> {
     let data = json!({"level": l.level, "asctime": l.asctime(), "message": l.message, "service": l.service});
     sse(types::StreamEventEvent::Log, &data)
 }
@@ -218,14 +222,14 @@ pub(super) fn stream(
     heartbeat: Duration,
     done: OnDone,
 ) -> api::Items<types::StreamEvent> {
-    type Record = api::Sse<types::StreamEvent>;
+    type Record = honig::Sse<types::StreamEvent>;
     let (tx, rx) = mpsc::unbounded_channel::<Record>();
     let send = move |tx: &mpsc::UnboundedSender<Record>, event: Record| {
         if tx.send(event).is_err() {
             log::debug!("stream client went away");
         }
     };
-    send(&tx, api::Sse::Comment("connected".into()));
+    send(&tx, honig::Sse::Comment("connected".into()));
     tokio::spawn(async move {
         let collected = Arc::new(std::sync::Mutex::new(Vec::new()));
         let report = {
@@ -248,8 +252,10 @@ pub(super) fn stream(
     api::Items::events(futures_util::stream::unfold((rx, slot), move |(mut rx, slot)| async move {
         let event = tokio::select! {
             e = rx.recv() => e?,
-            () = tokio::time::sleep(heartbeat) => api::Sse::Comment("heartbeat".into()),
+            () = tokio::time::sleep(heartbeat) => honig::Sse::Comment("heartbeat".into()),
         };
         Some((event, (rx, slot)))
     }))
+    // The heartbeat above is the one apprise-api's clients know.
+    .no_heartbeat()
 }

@@ -185,7 +185,7 @@ fn stateless_form_and_json() {
     let s = start(&tmpdir("stateless"));
     let (up, rx) = upstream(2, 200);
     let form = format!("urls=json://{up}&body=hello&title=t&type=success");
-    assert_eq!(http(&s.addr, "POST", "/notify/", "application/x-www-form-urlencoded", &form).0, 200);
+    assert_eq!(http(&s.addr, "POST", "/notify", "application/x-www-form-urlencoded", &form).0, 200);
     let v = rx.recv().unwrap();
     assert_eq!((v["message"].as_str(), v["type"].as_str()), (Some("hello"), Some("success")));
     let json = format!(r#"{{"urls": "json://{up}", "body": "from json"}}"#);
