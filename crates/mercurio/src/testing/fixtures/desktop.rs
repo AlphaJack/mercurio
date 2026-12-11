@@ -329,8 +329,8 @@ fn scram_keys(password: &str) -> (Vec<u8>, Vec<u8>) {
 
 fn derive_scram_keys(password: &str) -> (Vec<u8>, Vec<u8>) {
     let mut salted = [0u8; 20];
-    ring::pbkdf2::derive(
-        ring::pbkdf2::PBKDF2_HMAC_SHA1,
+    aws_lc_rs::pbkdf2::derive(
+        aws_lc_rs::pbkdf2::PBKDF2_HMAC_SHA1,
         std::num::NonZeroU32::new(4096).unwrap(),
         SALT,
         password.as_bytes(),

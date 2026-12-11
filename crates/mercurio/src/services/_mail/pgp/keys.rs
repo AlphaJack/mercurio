@@ -1,7 +1,7 @@
 //! Key generation (Apprise's `keygen`, with Ed25519 and Curve25519 keys) and the Autocrypt header (Apprise's `autocrypt_header`).
 
 use curve25519_dalek::montgomery::MontgomeryPoint;
-use ring::signature::{Ed25519KeyPair, KeyPair};
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use zeroize::Zeroizing;
 
 use super::{

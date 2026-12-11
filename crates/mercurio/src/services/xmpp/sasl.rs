@@ -74,13 +74,13 @@ impl Hash {
     /// Tests derive the same few keys again and again, each in a new session: there, each is derived once per process.
     fn pbkdf2(self, password: &[u8], salt: &[u8], iterations: NonZeroU32) -> Vec<u8> {
         let (alg, len) = match self {
-            Hash::Sha1 => (ring::pbkdf2::PBKDF2_HMAC_SHA1, 20),
-            Hash::Sha256 => (ring::pbkdf2::PBKDF2_HMAC_SHA256, 32),
-            Hash::Sha512 => (ring::pbkdf2::PBKDF2_HMAC_SHA512, 64),
+            Hash::Sha1 => (aws_lc_rs::pbkdf2::PBKDF2_HMAC_SHA1, 20),
+            Hash::Sha256 => (aws_lc_rs::pbkdf2::PBKDF2_HMAC_SHA256, 32),
+            Hash::Sha512 => (aws_lc_rs::pbkdf2::PBKDF2_HMAC_SHA512, 64),
         };
         let derive = || {
             let mut out = vec![0u8; len];
-            ring::pbkdf2::derive(alg, iterations, salt, password, &mut out);
+            aws_lc_rs::pbkdf2::derive(alg, iterations, salt, password, &mut out);
             out
         };
         #[cfg(any(test, feature = "testing"))]

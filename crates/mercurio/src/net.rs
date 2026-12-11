@@ -72,21 +72,9 @@ pub(crate) fn server_name(host: &str) -> Result<ServerName<'static>> {
     ServerName::try_from(host.to_owned()).map_err(|e| Error::transport(format!("invalid TLS server name {host}: {e}")))
 }
 
-/// The TLS cryptography: graviola on the architectures it supports.
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-fn crypto_provider() -> rustls::crypto::CryptoProvider {
-    rustls_graviola::default_provider()
-}
-
-/// The TLS cryptography: aws-lc-rs where graviola has no implementation, such as armv7.
-#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-fn crypto_provider() -> rustls::crypto::CryptoProvider {
-    rustls::crypto::aws_lc_rs::default_provider()
-}
-
 /// Client TLS config: [`ca_bundle`], else the Mozilla roots (feature `bundle-certificates`); no verification when asked.
 pub(crate) fn tls_config(verify: bool) -> std::result::Result<Arc<ClientConfig>, rustls::Error> {
-    let provider = Arc::new(crypto_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let builder = ClientConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions()?;
     let config = if verify {
         let mut roots = RootCertStore::empty();
@@ -208,12 +196,12 @@ fn server_end_point(der: &[u8]) -> Option<Vec<u8>> {
     const ECDSA: &[u8] = &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04];
     let digest = match oid.strip_prefix(RSA).or_else(|| oid.strip_prefix(ECDSA)) {
         // md5/sha1WithRSAEncryption, sha256WithRSAEncryption, ecdsa-with-SHA1, ecdsa-with-SHA256
-        Some([0x04] | [0x05] | [0x0b] | [0x01] | [0x03, 0x02]) => &ring::digest::SHA256,
-        Some([0x0c] | [0x03, 0x03]) => &ring::digest::SHA384,
-        Some([0x0d] | [0x03, 0x04]) => &ring::digest::SHA512,
+        Some([0x04] | [0x05] | [0x0b] | [0x01] | [0x03, 0x02]) => &aws_lc_rs::digest::SHA256,
+        Some([0x0c] | [0x03, 0x03]) => &aws_lc_rs::digest::SHA384,
+        Some([0x0d] | [0x03, 0x04]) => &aws_lc_rs::digest::SHA512,
         _ => return None,
     };
-    Some(ring::digest::digest(digest, der).as_ref().to_vec())
+    Some(aws_lc_rs::digest::digest(digest, der).as_ref().to_vec())
 }
 
 /// The content of a DER SEQUENCE at the start of `b`, and what follows it.
@@ -279,7 +267,7 @@ mod channel_binding_tests {
 mod tls_tests {
     use super::*;
 
-    /// TLS prefers the hybrid post-quantum key exchange, which ring lacks.
+    /// TLS prefers the hybrid post-quantum key exchange.
     #[test]
     fn key_exchange_is_post_quantum_first() {
         for verify in [true, false] {
