@@ -49,6 +49,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # the base of a pull request is the first parent of its merge commit
+          fetch-depth: 2
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
@@ -67,6 +69,18 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Clippy without default features
         run: cargo clippy -p mercurio --all-targets --no-default-features --locked -- -D warnings
+      # A service compiles on its own: each one a pull request changes, without the others.
+      - name: Clippy of each changed service alone
+        if: github.event_name == 'pull_request'
+        run: |
+          git diff --name-only HEAD^1 HEAD \
+            | sed -nE 's#^crates/mercurio/(src|tests/fixtures)/services/([a-z0-9]+)(\.rs|\.json|/.*)$#\2#p' \
+            | sort -u \
+            | while read -r id; do
+                if [ -e "crates/mercurio/src/services/$id.rs" ]; then
+                  cargo clippy -p mercurio --all-targets --no-default-features --features "service-$id" --locked -- -D warnings
+                fi
+              done
       - name: Rustdoc
         run: cargo doc --workspace --lib --no-deps --all-features --document-private-items --locked
       - name: Install cargo-acyclic
