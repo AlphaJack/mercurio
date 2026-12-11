@@ -74,10 +74,6 @@ pub(crate) fn server_name(host: &str) -> Result<ServerName<'static>> {
 
 /// Client TLS config: [`ca_bundle`], else the Mozilla roots (feature `bundle-certificates`); no verification when asked.
 pub(crate) fn tls_config(verify: bool) -> std::result::Result<Arc<ClientConfig>, rustls::Error> {
-    #[expect(
-        deprecated,
-        reason = "ring has no post-quantum key exchange, but graviola supports x86_64 and aarch64 only"
-    )]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let builder = ClientConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions()?;
     let config = if verify {
