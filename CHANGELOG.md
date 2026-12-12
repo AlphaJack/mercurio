@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.6](https://github.com/AlphaJack/mercurio/compare/v0.2.5...v0.2.6) - 2026-12-12
+
+### Fixed
+
+#### Lib
+
+- Restore mercurio::testing::fixtures::events::comparator ([#239](https://github.com/AlphaJack/mercurio/pull/239))
+
+#### Serve
+
+- Refuse file:// and internal attachment URLs by default ([#215](https://github.com/AlphaJack/mercurio/pull/215))
+
 ## [0.2.5](https://github.com/AlphaJack/mercurio/compare/v0.2.4...v0.2.5) - 2026-10-28
 
 ### Fixed
