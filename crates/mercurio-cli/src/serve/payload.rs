@@ -78,7 +78,7 @@ impl NotifyBody {
 fn upload(part: api::Binary) -> Upload {
     Upload {
         name: super::text::trimmed(part.filename),
-        mime: part.content_type.map(|m| m.to_ascii_lowercase()),
+        mime: part.media.map(|m| m.to_ascii_lowercase()),
         data: part.bytes,
     }
 }

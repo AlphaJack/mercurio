@@ -116,8 +116,10 @@ intentional too, unless marked *todo*.
 - **Request log.** apprise-api logs requests through nginx (`combined`
   format) plus `NOTIFY - ip - ...` warnings, while Mercurio logs one line per
   request with its key, services, failures and error.
+- **Trailing slashes.** apprise-api answers `/notify/` as `/notify`, while Mercurio answers `404` to a path with a trailing slash.
 - **Unknown paths.** apprise-api answers `404` with an error message, while Mercurio answers an empty `404`, before authentication; its `405`
   `Allow` header omits `OPTIONS`.
+- **Unknown methods.** apprise-api answers `405` to a method that no path takes, such as `PUT`, while Mercurio answers `501`.
 - **Metrics.** apprise-api exports the full `django_prometheus` set, while Mercurio exports its HTTP metrics under the same names (request and
   response counts, latency overall and by view, body sizes, streaming
   responses) and, on Linux, `prometheus_client`'s `process_*` metrics.

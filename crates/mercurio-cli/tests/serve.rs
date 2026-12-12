@@ -185,7 +185,7 @@ fn stateless_form_and_json() {
     let s = start(&tmpdir("stateless"));
     let (up, rx) = upstream(2, 200);
     let form = format!("urls=json://{up}&body=hello&title=t&type=success");
-    assert_eq!(http(&s.addr, "POST", "/notify/", "application/x-www-form-urlencoded", &form).0, 200);
+    assert_eq!(http(&s.addr, "POST", "/notify", "application/x-www-form-urlencoded", &form).0, 200);
     let v = rx.recv().unwrap();
     assert_eq!((v["message"].as_str(), v["type"].as_str()), (Some("hello"), Some("success")));
     let json = format!(r#"{{"urls": "json://{up}", "body": "from json"}}"#);
@@ -968,7 +968,7 @@ fn malformed_requests_get_400() {
     let (up, rx) = upstream(1, 200);
     let body = format!("urls=json://{up}&body=chunked");
     let req = format!(
-        "POST /notify HTTP/1.1\r\nContent-Type: application/x-www-form-urlencoded\r\nExpect: 100-continue\r\n\
+        "POST /notify HTTP/1.1\r\nHost: x\r\nContent-Type: application/x-www-form-urlencoded\r\nExpect: 100-continue\r\n\
          Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n{:x}\r\n{body}\r\n0\r\n\r\n",
         body.len()
     );
@@ -1016,7 +1016,7 @@ fn routes_match_the_router() {
                 assert!(code != 404 && code != 405, "{method} {path} answered {code}");
             }
             let (code, _, _) = http_full(&srv.addr, "PUT", &path, &[], "");
-            assert_eq!(code, 405, "PUT {path}");
+            assert_eq!(code, 501, "PUT {path}");
         }
     }
 }
