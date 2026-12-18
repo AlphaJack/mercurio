@@ -214,7 +214,7 @@ fn fingerprint_key(secret: Option<&str>) -> Result<Vec<u8>, String> {
         return Ok(s.as_bytes().to_vec());
     }
     let mut key = vec![0; 48];
-    aws_lc_rs::rand::fill(&mut key).map_err(|_| "the system's random source failed".to_owned())?;
+    aws_lc_rs::rand::fill(&mut key).map_err(|e| format!("the system's random source failed: {e}"))?;
     Ok(key)
 }
 
