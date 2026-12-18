@@ -46,6 +46,17 @@ info:
     identifier: MIT
 
 # Credentials first: the first alternative a request satisfies is the one its handler sees.
+tags:
+  - name: Stateless
+    description: Stateless notification endpoints that do not use a stored key.
+  - name: Persistent
+    description: Endpoints that work with pre-saved configurations identified by a {key}.
+  - name: Meta
+    description: Introspection and system endpoints.
+  - name: Reminders
+    description: >
+      Notifications saved now and sent later, once or on a repeating schedule.
+      These endpoints exist only when /status includes `reminders_enabled`.
 security:
   - basicAuth: []
   - webCookie: []
@@ -244,6 +255,7 @@ x-shared:
 paths:
   /:
     get:
+      tags: [Meta]
       operationId: welcome
       summary: The web UI's home page
       parameters:
@@ -257,6 +269,7 @@ paths:
         '421': {$ref: '#/components/responses/HtmlOff'}
   /login:
     get:
+      tags: [Meta]
       operationId: loginForm
       summary: The web UI's login form
       description: A browser login expires after 24 hours without use and renews when used. API clients use Basic Auth.
@@ -272,6 +285,7 @@ paths:
         '302': {description: Logins are off; to the home page}
         '421': {$ref: '#/components/responses/HtmlOff'}
     post:
+      tags: [Meta]
       operationId: login
       summary: Sign a browser in
       security: [{}]
@@ -298,6 +312,7 @@ paths:
         '421': {$ref: '#/components/responses/HtmlOff'}
   /logout:
     get:
+      tags: [Meta]
       operationId: logoutPage
       summary: Back to the home page, signed in or not
       security: [{}]
@@ -305,6 +320,7 @@ paths:
         '302': {description: To the home page}
         '421': {$ref: '#/components/responses/HtmlOff'}
     post:
+      tags: [Meta]
       operationId: logout
       summary: Sign the browser out
       description: Ends the browser login. Basic Auth credentials are not changed.
@@ -316,6 +332,7 @@ paths:
 
   /status:
     get:
+      tags: [Meta]
       operationId: status
       summary: Health check
       parameters:
@@ -329,6 +346,7 @@ paths:
         '417': {$ref: '#/components/responses/Health'}
   /status/@:
     get:
+      tags: [Persistent]
       operationId: statusCurrent
       summary: Health check for the Config ID the browser is signed in to
       responses:
@@ -338,6 +356,7 @@ paths:
         '417': {$ref: '#/components/responses/Health'}
   /status/{key}:
     get:
+      tags: [Persistent]
       operationId: statusKey
       summary: Health check after the Config ID's own login
       parameters: [{$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/ConfigIdHeader'}]
@@ -351,6 +370,7 @@ paths:
 
   /details:
     get:
+      tags: [Meta]
       operationId: details
       summary: Supported services
       description: >
@@ -373,6 +393,7 @@ paths:
 
   /metrics:
     get:
+      tags: [Meta]
       operationId: metrics
       summary: Request counters, Prometheus text format
       responses:
@@ -384,6 +405,7 @@ paths:
 
   /notify:
     post:
+      tags: [Stateless]
       operationId: notifyStateless
       summary: Send to the URLs in the request
       description: >
@@ -394,6 +416,7 @@ paths:
       responses: *notify-responses
   /notify/{key}:
     post:
+      tags: [Persistent]
       operationId: notify
       summary: Send through the stored configuration
       parameters:
@@ -414,6 +437,7 @@ paths:
 
   /cfg:
     get:
+      tags: [Persistent]
       operationId: listConfigs
       summary: The stored Config IDs (simple storage mode, administrator)
       responses:
@@ -426,6 +450,7 @@ paths:
         '403': {$ref: '#/components/responses/Error'}
   /cfg/@:
     get:
+      tags: [Persistent]
       operationId: configCurrent
       summary: The configuration page of the Config ID the browser is signed in to
       responses:
@@ -438,6 +463,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '421': {$ref: '#/components/responses/HtmlOff'}
     post:
+      tags: [Persistent]
       operationId: configCurrentPost
       summary: Switch the browser to another Config ID
       responses:
@@ -446,6 +472,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
   /cfg/{key}:
     get:
+      tags: [Persistent]
       operationId: configPage
       summary: The configuration page
       parameters: [{$ref: '#/components/parameters/Key'}]
@@ -460,6 +487,7 @@ paths:
         '403': {$ref: '#/components/responses/Error'}
         '421': {$ref: '#/components/responses/HtmlOff'}
     post:
+      tags: [Persistent]
       operationId: configAlias
       summary: The stored configuration (as `/get/{key}`)
       parameters: [{$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/ConfigIdHeader'}]
@@ -467,6 +495,7 @@ paths:
       responses: *config-responses
   /get:
     post:
+      tags: [Persistent]
       operationId: getConfigByHeader
       summary: The configuration stored under `X-Apprise-Config-ID`
       parameters: [{$ref: '#/components/parameters/ConfigIdHeader'}]
@@ -474,6 +503,7 @@ paths:
       responses: *config-responses
   /get/{key}:
     post:
+      tags: [Persistent]
       operationId: getConfig
       summary: The stored configuration
       parameters: [{$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/ConfigIdHeader'}]
@@ -482,6 +512,7 @@ paths:
 
   /add:
     post:
+      tags: [Persistent]
       operationId: addConfigByHeader
       summary: Store a configuration under `X-Apprise-Config-ID`
       parameters: [{$ref: '#/components/parameters/ConfigIdHeader'}]
@@ -489,6 +520,7 @@ paths:
       responses: *change-responses
   /add/{key}:
     post:
+      tags: [Persistent]
       operationId: addConfig
       summary: Store a configuration
       parameters: [{$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/ConfigIdHeader'}]
@@ -496,6 +528,7 @@ paths:
       responses: *change-responses
   /del:
     post:
+      tags: [Persistent]
       operationId: deleteConfigByHeader
       summary: Delete the configuration stored under `X-Apprise-Config-ID`, and its login
       parameters: [{$ref: '#/components/parameters/ConfigIdHeader'}]
@@ -503,6 +536,7 @@ paths:
       responses: *delete-responses
   /del/{key}:
     post:
+      tags: [Persistent]
       operationId: deleteConfig
       summary: Delete the stored configuration and its login
       parameters: [{$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/ConfigIdHeader'}]
@@ -510,6 +544,7 @@ paths:
       responses: *delete-responses
   /move:
     post:
+      tags: [Persistent]
       operationId: moveConfigByHeader
       summary: Move the configuration under `X-Apprise-Config-ID` (or the form's `from`) to `to`
       parameters: [{$ref: '#/components/parameters/ConfigIdHeader'}]
@@ -517,6 +552,7 @@ paths:
       responses: *move-responses
   /move/{key}:
     post:
+      tags: [Persistent]
       operationId: moveConfig
       summary: Move a configuration, its login and its reminders to the free Config ID `to`
       parameters: [{$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/ConfigIdHeader'}]
@@ -525,46 +561,55 @@ paths:
 
   /auth:
     get:
+      tags: [Persistent]
       operationId: getAuthByHeader
       parameters: [{$ref: '#/components/parameters/ConfigIdHeader'}]
       responses: *auth-get-responses
     post:
+      tags: [Persistent]
       operationId: setAuthByHeader
       parameters: [{$ref: '#/components/parameters/ConfigIdHeader'}]
       requestBody: {$ref: '#/components/requestBodies/SetAuth'}
       responses: *auth-change-responses
     delete:
+      tags: [Persistent]
       operationId: deleteAuthByHeader
       parameters: [{$ref: '#/components/parameters/ConfigIdHeader'}, {$ref: '#/components/parameters/KeepReminders'}]
       responses: *auth-change-responses
   /auth/@:
     get:
+      tags: [Persistent]
       operationId: authCurrent
       summary: As `/auth/{key}`, for the Config ID the browser is signed in to
       responses: *auth-get-responses
     post:
+      tags: [Persistent]
       operationId: authCurrentPost
       summary: As `/auth/{key}`, for the Config ID the browser is signed in to
       requestBody: {$ref: '#/components/requestBodies/SetAuth'}
       responses: *auth-change-responses
     delete:
+      tags: [Persistent]
       operationId: authCurrentDelete
       summary: As `/auth/{key}`, for the Config ID the browser is signed in to
       parameters: [{$ref: '#/components/parameters/KeepReminders'}]
       responses: *auth-change-responses
   /auth/{key}:
     get:
+      tags: [Persistent]
       operationId: getAuth
       summary: The Config ID's login and access mode
       parameters: [{$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/ConfigIdHeader'}]
       responses: *auth-get-responses
     post:
+      tags: [Persistent]
       operationId: setAuth
       summary: Set the Config ID's login and access mode
       parameters: [{$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/ConfigIdHeader'}]
       requestBody: {$ref: '#/components/requestBodies/SetAuth'}
       responses: *auth-change-responses
     delete:
+      tags: [Persistent]
       operationId: deleteAuth
       summary: Remove the Config ID's login
       description: >
@@ -578,17 +623,20 @@ paths:
 
   /qr:
     get:
+      tags: [Persistent]
       operationId: mobileQrByHeader
       summary: The Apprise Mobile setup URL for `X-Apprise-Config-ID`
       parameters: [{$ref: '#/components/parameters/ConfigIdHeader'}]
       responses: *qr-responses
   /qr/@:
     get:
+      tags: [Persistent]
       operationId: mobileQrCurrent
       summary: The Apprise Mobile setup URL for the Config ID the browser is signed in to
       responses: *qr-responses
   /qr/{key}:
     get:
+      tags: [Persistent]
       operationId: mobileQr
       summary: The Apprise Mobile setup URL
       description: It may name the configuration's username, never its password. Not cacheable.
@@ -597,11 +645,13 @@ paths:
 
   /json/urls:
     get:
+      tags: [Persistent]
       operationId: jsonUrlsByHeader
       parameters: *json-urls-parameters
       responses: *json-urls-responses
   /json/urls/{key}:
     get:
+      tags: [Persistent]
       operationId: jsonUrls
       summary: The stored URLs, their tags and template names
       parameters:
@@ -613,6 +663,7 @@ paths:
 
   /attach/{key}:
     post:
+      tags: [Persistent]
       operationId: previewAttachment
       summary: Download an attachment web address the way a send would
       description: >
@@ -656,6 +707,7 @@ paths:
 
   /resolve:
     post:
+      tags: [Persistent]
       operationId: resolveByHeader
       summary: As `/resolve/{key}`, for `X-Apprise-Config-ID`
       parameters: [{$ref: '#/components/parameters/ConfigIdHeader'}]
@@ -663,6 +715,7 @@ paths:
       responses: *resolve-responses
   /resolve/{key}:
     post:
+      tags: [Persistent]
       operationId: resolve
       summary: Check Apprise URLs and return them in full, as fields, and with their secrets hidden
       description: >
@@ -677,6 +730,7 @@ paths:
 
   /reminders:
     get:
+      tags: [Reminders]
       operationId: listAllReminders
       summary: The reminders of every Config ID, soonest first
       description: >
@@ -698,11 +752,13 @@ paths:
         '421': {$ref: '#/components/responses/HtmlOff'}
   /reminder:
     get:
+      tags: [Reminders]
       operationId: listRemindersByHeader
       summary: As `GET /reminder/{key}`, for `X-Apprise-Config-ID`
       parameters: *reminder-list-parameters
       responses: *reminder-list-responses
     post:
+      tags: [Reminders]
       operationId: addReminderByHeader
       summary: As `POST /reminder/{key}`, for `X-Apprise-Config-ID`
       parameters: *reminder-change-parameters
@@ -710,6 +766,7 @@ paths:
       responses: *reminder-saved-responses
   /reminder/{key}:
     get:
+      tags: [Reminders]
       operationId: listReminders
       summary: The reminders saved for the Config ID
       parameters:
@@ -721,6 +778,7 @@ paths:
         - {$ref: '#/components/parameters/ReminderPrivacy'}
       responses: *reminder-list-responses
     post:
+      tags: [Reminders]
       operationId: addReminder
       summary: Add a reminder
       description: >
@@ -744,6 +802,7 @@ paths:
       responses: *reminder-saved-responses
   /reminder/{key}/preview:
     get:
+      tags: [Reminders]
       operationId: previewReminder
       summary: The next times a reminder would be sent, without saving it
       description: >
@@ -790,6 +849,7 @@ paths:
         '404': {$ref: '#/components/responses/Error'}
   /reminder/{key}/holidays:
     get:
+      tags: [Reminders]
       operationId: reminderHolidays
       summary: The countries with public holidays, or one country's holidays
       description: >
@@ -812,6 +872,7 @@ paths:
         '404': {$ref: '#/components/responses/Error'}
   /reminder/{key}/limits:
     get:
+      tags: [Reminders]
       operationId: reminderLimits
       summary: The limits on the Config ID's reminders and how much of each is used
       parameters: [{$ref: '#/components/parameters/CurrentKey'}, {$ref: '#/components/parameters/ConfigIdHeader'}]
@@ -826,6 +887,7 @@ paths:
         '404': {$ref: '#/components/responses/Error'}
         '500': {$ref: '#/components/responses/Error'}
     post:
+      tags: [Reminders]
       operationId: setReminderLimits
       summary: Change the limits on the Config ID's reminders
       description: >
@@ -851,6 +913,7 @@ paths:
         '500': {$ref: '#/components/responses/Error'}
   /reminder/{key}/{id}:
     get:
+      tags: [Reminders]
       operationId: getReminder
       summary: One reminder
       parameters:
@@ -865,6 +928,7 @@ paths:
             application/json: {schema: {$ref: '#/components/schemas/ReminderResponse'}}
         <<: *reminder-read-responses
     put:
+      tags: [Reminders]
       operationId: replaceReminder
       summary: Replace every field a caller may set
       description: >
@@ -882,6 +946,7 @@ paths:
       requestBody: {$ref: '#/components/requestBodies/WholeReminder'}
       responses: *reminder-saved-responses
     patch:
+      tags: [Reminders]
       operationId: changeReminder
       summary: Change only the fields sent
       description: 'As `PUT`, but a field left out keeps its value. `{"enabled": false}` pauses a reminder.'
@@ -889,6 +954,7 @@ paths:
       requestBody: {$ref: '#/components/requestBodies/ReminderChange'}
       responses: *reminder-saved-responses
     delete:
+      tags: [Reminders]
       operationId: deleteReminder
       summary: Remove a reminder
       description: Removing a repeating reminder also removes the one-offs that stand in for some of its times.
@@ -901,6 +967,7 @@ paths:
         <<: *reminder-read-responses
   /reminder/{key}/{id}/test:
     post:
+      tags: [Reminders]
       operationId: testReminder
       summary: Send a reminder now, without changing when it is next due
       description: Sent and answered as `/notify` is, live as Server-Sent Events when `?stream=` is true or asked by `Accept`.
@@ -929,6 +996,7 @@ paths:
         <<: *reminder-read-responses
   /reminder/{key}/{id}/diagnostics:
     get:
+      tags: [Reminders]
       operationId: reminderDiagnostics
       summary: What is needed to trace a reminder that was not sent as expected
       description: >
