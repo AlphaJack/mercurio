@@ -417,6 +417,19 @@ fn attachment_previews_download_or_say_which_rule_refused() {
     }
 }
 
+#[test]
+fn keys_are_letters_digits_underscores_and_dashes_as_in_python() {
+    let s = start(&tmpdir("key-letters"));
+    // `Ⓐ` (U+24B6) and a combining mark are alphabetic but not letters: Python's `\w` refuses them.
+    for key in ["%E2%92%B6", "a%CD%85"] {
+        assert_eq!(form(&s.addr, &format!("/add/{key}"), "urls=json://x").0, 404, "{key}");
+    }
+    assert_eq!(form(&s.addr, "/add/%C3%BC%D9%A3", "urls=json://x").0, 200);
+    let to =
+        |to: &str| http(&s.addr, "POST", "/move/%C3%BC%D9%A3", "application/json", &format!(r#"{{"to": "{to}"}}"#)).0;
+    assert_eq!(to("Ⓐ"), 400);
+}
+
 fn form(addr: &str, path: &str, body: &str) -> (u16, String) {
     http(addr, "POST", path, "application/x-www-form-urlencoded", body)
 }

@@ -122,13 +122,13 @@ actions:
         type: object
         additionalProperties: {type: string}
 
-  # Keys as Mercurio checks them. Python's `re`, which checks the description upstream, has no `\p{...}`.
+  # Keys as apprise-api checks them: Python's `\w` (letters, digits, `_`). Python's `re`, which checks the description upstream, has no `\p{...}`.
   - target: "$.components.parameters.Key.schema"
-    update: {pattern: '^[\p{Alphabetic}\p{N}_-]{1,128}$'}
+    update: {pattern: '^[\p{L}\p{N}_-]{1,128}$'}
   - target: "$.components.parameters.CurrentKey.schema"
-    update: {pattern: '^(@|[\p{Alphabetic}\p{N}_-]{1,128})$'}
+    update: {pattern: '^(@|[\p{L}\p{N}_-]{1,128})$'}
   - target: "$.components.parameters.ConfigIdHeader.schema"
-    update: {pattern: '^([\p{Alphabetic}\p{N}_-]{1,128})?$'}
+    update: {pattern: '^([\p{L}\p{N}_-]{1,128})?$'}
 
   # The web UI's login.
   - {target: "$.security[?@.webCookie]", remove: true}
