@@ -200,7 +200,7 @@ impl Server {
         call: &Call<'_>,
         header: Option<&str>,
         path: Option<&str>,
-    ) -> Result<Option<responses::Changed>, Fault> {
+    ) -> Result<(), Fault> {
         let key = self.config_key(call, header, path).await?;
         let shared = call.caller.role.get() == Role::User;
         let result = self.store.clear(&key).await;
@@ -214,7 +214,7 @@ impl Server {
             let msg = "The configuration was removed, but its authentication could not be removed";
             return Err(call.fail(Fault::new(500, msg)));
         }
-        Ok((result == Cleared::Removed).then(|| done(call, "Successfully removed configuration")))
+        Ok(())
     }
 
     pub(crate) async fn move_config(
@@ -293,7 +293,7 @@ impl Server {
         let cfg = Config::from_text_async(&content, Some(format), self.transport.as_ref(), &self.config_options())
             .await
             .unwrap_or_default();
-        let defaults = if show_defaults { template_defaults(&content, format) } else { BTreeMap::new() };
+        let defaults = if privacy { BTreeMap::new() } else { template_defaults(&content, format) };
         let filter = TagFilter::parse(tag.filter(non_blank).unwrap_or("all"));
         let mut all_tags = BTreeSet::new();
         let mut urls = Vec::new();
@@ -324,16 +324,27 @@ impl Server {
             let query = url_query(&url);
             let retry = query.iter().find(|(k, _)| k == "retry").and_then(|(_, v)| v.parse().ok()).unwrap_or(0);
             let optional = query.iter().any(|(k, v)| k == "optional" && parse_bool(Some(v), false));
+            let entry_defaults: BTreeMap<&str, &str> = template_names
+                .iter()
+                .filter_map(|n| defaults.get(n).map(|d| (n.as_str(), d.as_str())))
+                .collect();
+            let fingerprint = (!privacy).then(|| fingerprint(&self.s.fingerprint_key, &url, &entry_defaults));
             let template = if self.s.allow_templates {
-                template_names.iter().map(|n| (n.clone(), defaults.get(n).cloned())).collect()
+                template_names
+                    .iter()
+                    .map(|n| (n.clone(), defaults.get(n).filter(|_| show_defaults).cloned()))
+                    .collect()
             } else {
                 BTreeMap::new()
             };
+            let privacy_url = redact_url(&url);
             urls.push(types::JsonUrlsUrlsItem {
                 id,
                 service_name: def.name.to_owned(),
                 enabled: self.s.services.enabled(def.id),
-                url: if privacy { redact_url(&url) } else { url },
+                url: if privacy { privacy_url.clone() } else { url },
+                privacy_url,
+                fingerprint,
                 retry,
                 optional,
                 tags: names,
@@ -359,6 +370,14 @@ fn yaml_refused(content: &str) -> bool {
 }
 
 /// Template defaults declared in a YAML configuration.
+/// The 64 hexadecimal digits that change whenever an entry's full URL or its template defaults do, signed with this
+/// server's own key so they tell nothing about either.
+fn fingerprint(key: &[u8], url: &str, defaults: &BTreeMap<&str, &str>) -> String {
+    let entry = serde_json::json!([url, defaults]).to_string();
+    let tag = aws_lc_rs::hmac::sign(&aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, key), entry.as_bytes());
+    tag.as_ref().iter().map(|b| format!("{b:02x}")).collect()
+}
+
 fn template_defaults(content: &str, format: ConfigFormat) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     if format != ConfigFormat::Yaml {

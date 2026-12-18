@@ -25,6 +25,9 @@ pub(crate) struct ServeArgs {
     /// Salt of `hash` file names [default: built-in]
     #[arg(long, env = "SECRET_KEY", hide_env_values = true, value_name = "KEY")]
     secret_key: Option<String>,
+    /// Signs the `fingerprint` of `/json/urls` [default: a new key each start]
+    #[arg(long, env = "APPRISE_WEB_AUTH_SECRET", hide_env_values = true, value_name = "KEY")]
+    web_auth_secret: Option<String>,
     /// `no` refuses stateless `POST /notify`
     #[arg(long, env = "APPRISE_STATELESS_MODE", default_value = "yes", value_name = "YES|NO")]
     stateless_mode: String,
@@ -202,11 +205,23 @@ impl Prune {
     }
 }
 
+/// `APPRISE_WEB_AUTH_SECRET`, or 48 random bytes for this run.
+fn fingerprint_key(secret: Option<&str>) -> Result<Vec<u8>, String> {
+    if let Some(s) = secret.filter(|s| !s.is_empty()) {
+        return Ok(s.as_bytes().to_vec());
+    }
+    let mut key = vec![0; 48];
+    aws_lc_rs::rand::fill(&mut key).map_err(|_| "the system's random source failed".to_owned())?;
+    Ok(key)
+}
+
 /// Server settings, read once at start-up.
 pub(crate) struct Settings {
     pub(super) config_dir: PathBuf,
     pub(super) stateful: Mode,
     pub(super) secret: String,
+    /// Signs the `fingerprint` of `/json/urls` (`APPRISE_WEB_AUTH_SECRET`).
+    pub(super) fingerprint_key: Vec<u8>,
     pub(super) stateless_enabled: bool,
     pub(super) stateless_urls: Option<String>,
     pub(super) recursion_max: u32,
@@ -319,6 +334,7 @@ impl Settings {
             config_dir,
             stateful,
             secret,
+            fingerprint_key: fingerprint_key(a.web_auth_secret.as_deref())?,
             stateless_enabled: flag(&a.stateless_mode, true),
             stateless_urls: a.stateless_urls.clone().filter(super::text::non_blank),
             recursion_max: int("APPRISE_RECURSION_MAX", &a.recursion_max, 0, i64::from(u32::MAX))? as u32,

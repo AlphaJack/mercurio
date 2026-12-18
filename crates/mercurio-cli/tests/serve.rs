@@ -221,7 +221,8 @@ fn stateful_keys_and_tags() {
     assert_eq!(http(&s.addr, "POST", "/notify/mykey", "application/json", r#"{"body": "b", "tag": "ops"}"#).0, 200);
     assert_eq!(rx.recv().unwrap()["message"], "b");
     assert_eq!(http(&s.addr, "POST", "/notify/mykey", "application/json", r#"{"body": "b", "tag": "nomatch"}"#).0, 424);
-    assert_eq!(http(&s.addr, "POST", "/del/mykey", "text/plain", "").0, 200);
+    // As any delete: `204` without a body.
+    assert_eq!(http(&s.addr, "POST", "/del/mykey", "text/plain", ""), (204, String::new()));
     assert_eq!(http(&s.addr, "POST", "/get/mykey", "text/plain", "").0, 204);
     // Invalid keys match no route.
     assert_eq!(http(&s.addr, "POST", "/add/bad%20key", "application/x-www-form-urlencoded", "urls=json://x").0, 404);
@@ -282,6 +283,13 @@ fn stateful_yaml_tags_and_templates() {
     assert!(body.contains("/prod"), "URLs are shown in full: {body}");
     let (_, private) = http(&s.addr, "GET", "/json/urls/y?privacy=1", "text/plain", "");
     assert!(!private.contains("/prod"), "privacy=1 hides URL details: {private}");
+    // Each entry also carries its hidden form, and only the full listing a fingerprint.
+    let hidden: serde_json::Value = serde_json::from_str(&private).unwrap();
+    let (full, hidden) = (&v["urls"][1], &hidden["urls"][1]);
+    assert_eq!((&hidden["privacy_url"], &full["privacy_url"]), (&hidden["url"], &hidden["url"]));
+    assert_ne!(full["url"], hidden["url"]);
+    assert!(full["fingerprint"].as_str().is_some_and(|f| f.len() == 64 && f.bytes().all(|b| b.is_ascii_hexdigit())));
+    assert!(hidden["fingerprint"].is_null());
     assert_eq!(v["urls"][0]["template"], serde_json::json!({"path": "fallback"}));
     let (_, body) = http(&s.addr, "GET", "/json/urls/y?tag=prod", "text/plain", "");
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
@@ -314,8 +322,23 @@ fn stateful_yaml_tags_and_templates() {
     assert_eq!(http(&s.addr, "POST", "/add/y", "application/x-www-form-urlencoded", "urls=json://localhost").0, 200);
     let (_, cfg) = http(&s.addr, "POST", "/get/y", "text/plain", "");
     assert_eq!(cfg, "json://localhost");
-    assert_eq!(http(&s.addr, "POST", "/del/y", "text/plain", "").0, 200);
+    assert_eq!(http(&s.addr, "POST", "/del/y", "text/plain", "").0, 204);
     assert_eq!(http(&s.addr, "POST", "/get/y", "text/plain", "").0, 204);
+}
+
+#[test]
+fn fingerprints_are_signed_with_the_web_auth_secret() {
+    let dir = tmpdir("fingerprint");
+    let fingerprint = |secret: &str| {
+        let s = start_with(&dir, &[("APPRISE_WEB_AUTH_SECRET", secret)]);
+        assert_eq!(form(&s.addr, "/add/f", "urls=json://user:pass@localhost").0, 200);
+        let (_, body) = http(&s.addr, "GET", "/json/urls/f", "text/plain", "");
+        let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+        v["urls"][0]["fingerprint"].as_str().unwrap().to_owned()
+    };
+    // The same key across restarts gives the same fingerprint; another key, another.
+    assert_eq!(fingerprint("one"), fingerprint("one"));
+    assert_ne!(fingerprint("one"), fingerprint("two"));
 }
 
 fn form(addr: &str, path: &str, body: &str) -> (u16, String) {

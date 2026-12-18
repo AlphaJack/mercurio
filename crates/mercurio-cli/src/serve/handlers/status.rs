@@ -66,6 +66,10 @@ impl Server {
                 can_write_attach: self.s.attach_size > 0,
                 details,
             },
+            // Reminders are not served yet: the fields are left out, as apprise-api does with reminders off.
+            reminders_enabled: None,
+            scheduler_running: None,
+            reminder_urls_max: None,
         };
         Ok(Health { ok, body: responses::Health::Json(health) })
     }

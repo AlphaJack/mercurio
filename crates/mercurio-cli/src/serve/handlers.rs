@@ -240,12 +240,12 @@ macro_rules! saved {
     }};
 }
 
-/// `/del`: done, or `204` when nothing was stored.
+/// `/del`: `204`, whether something was stored or not.
 macro_rules! deleted {
     ($api:expr, $ctx:expr, $op:ident, $header:expr, $path:expr) => {{
         use ops::$op::Response;
         let call = Call::new($ctx);
-        answer(server($api).del(&call, $header, $path).await.map(|d| d.map_or(Response::NoContent, Response::Ok)))
+        answer(server($api).del(&call, $header, $path).await.map(|()| Response::NoContent))
     }};
 }
 
@@ -360,7 +360,7 @@ impl api::server::Api for Api {
         let (p, ctx) = (req.params, &req.context);
         let call = Call::new(ctx);
         let details = server(self).details(&call, config_id(p.x_apprise_config_id.as_ref()), p.all.as_deref()).await;
-        answer(details.map(ops::details::Response::Ok))
+        answer(details.map(|d| ops::details::Response::Ok(ops::details::OkBody::Json(d))))
     }
 
     async fn metrics(&self, req: ops::metrics::Request<Self>) -> Result<ops::metrics::Response, api::ApiError> {
