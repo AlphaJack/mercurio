@@ -32,6 +32,13 @@ or `internal` for every address that is not public (loopback, private,
 link-local). `*` matches any run of characters, `?` one. Each redirect of a
 download is checked against the same rules.
 
+`/attach/{key}` previews an attachment URL with those rules, and also
+refuses `internal` unless `APPRISE_ATTACH_PREVIEW_INTERNAL` is set. The file
+comes back as `application/octet-stream`, with its own type in
+`X-Apprise-Content-Type` and its name in `X-Apprise-Filename`. A refused or
+failed download is `424` with `error` and `logs`; a refusal also names the
+`reason` and the `setting` to change.
+
 Limits: a request body up to `APPRISE_ATTACH_SIZE` plus 1 MiB (at least 8 MiB; `413`
 beyond), 256 MiB of request bodies
 being read at once (a request is charged its `Content-Length`, 1 MiB when it
@@ -183,7 +190,7 @@ The response format follows `Accept`, and, without one (or with `*/*`), the
 request's content type:
 
 - JSON (`application/json`): errors are `{"error": "..."}`; successes of
-  `/add`, `/del`, `/move` are `{"error": null}`;
+  `/add` and `/move` are `{"error": null}`;
 - otherwise plain text.
 
 Notifications answer with their log: the library's own lines for this
@@ -242,7 +249,7 @@ their configuration directory can be mounted as it is (with the same
 
 `/get` returns YAML as `text/yaml`, TEXT as `text/plain` or
 `{"format", "config"}` as JSON; `204` when nothing is stored. `/del` returns
-`200`; `204` when nothing was stored. `/notify/{key}` without a stored
+`204`, whether something was stored or not. `/notify/{key}` without a stored
 configuration is `404`.
 
 `/json/urls/{key}` lists every entry:
@@ -252,10 +259,12 @@ configuration is `404`.
   "tags": ["devops", "home"],
   "urls": [
     {"id": "1a2b3c4d", "service_name": "JSON", "enabled": true,
-     "url": "json://127.0.0.1:8766/ops", "retry": 0, "optional": false,
+     "url": "json://127.0.0.1:8766/ops",
+     "privacy_url": "json://127.0.0.1:8766/...", "retry": 0, "optional": false,
      "tags": ["devops"],
      "tag_details": [{"name": "devops", "priority": 0, "token": "devops", "exact": "0:devops"}],
-     "template": {}}
+     "template": {},
+     "fingerprint": "cf9ca324…"}
   ]
 }
 ```
@@ -263,6 +272,13 @@ configuration is `404`.
 `?privacy=yes` hides everything after the host of each URL. `template` maps
 each `${NAME}` of the entry to its configuration default (`null` with
 `privacy` or `APPRISE_CONFIG_LOCK`). `?tag=` filters, comma separated.
+
+`fingerprint` (`null` with `privacy`) changes whenever the entry's URL or
+its template defaults do. It is signed with `APPRISE_WEB_AUTH_SECRET`, or a
+random key per start when that is unset. A send with
+`X-Apprise-Notification-Index` goes only to the entry at that position,
+with its own tags; add `X-Apprise-Notification-Fingerprint` to send only
+while the entry is unchanged. A gone or changed entry is `400`.
 
 Stored configurations go through the library's configuration loader: tags,
 groups, `${NAME}` templates (values from the request, the configuration
@@ -305,8 +321,8 @@ successful checks are remembered for five minutes. Without
 
 | Code | Meaning |
 |---|---|
-| 200 | sent, saved, deleted, moved or the requested data |
-| 204 | nothing stored for the key (`/get`, `/cfg/{key}`, `/del`, `/json/urls`) |
+| 200 | sent, saved, moved or the requested data |
+| 204 | deleted (`/del`); nothing stored for the key (`/get`, `/cfg/{key}`, `/json/urls`) |
 | 400 | bad payload, key, header, tag, template, format or attachment; no URLs; no body and no attachment |
 | 401 | Basic Auth missing or wrong |
 | 403 | refused by a mode, the lock or the key's access |
@@ -316,7 +332,7 @@ successful checks are remembered for five minutes. Without
 | 409 | `/move` to a key that is taken |
 | 413 | request body over the limit (attachment size plus 1 MiB, at least 8 MiB) |
 | 417 | `/status` found a problem (`CONFIG_PERMISSION_ISSUE`, `STORE_PERMISSION_ISSUE`) |
-| 424 | at least one notification failed; nothing matched the tag |
+| 424 | at least one notification failed; nothing matched the tag; `/attach` could not download the file |
 | 500 | the configuration or login could not be saved or read |
-| 501 | a method that no path takes, such as `PUT` |
+| 501 | a method that no path takes, such as `PUT`; `/resolve` and reminders, not served yet |
 | 503 | too many requests or live streams in progress |

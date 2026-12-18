@@ -3,6 +3,7 @@
 //! The generated `Api` is implemented here: each operation reads its typed parameters, calls its handler on
 //! [`Server`] and answers with its typed response.
 
+pub(crate) mod attach;
 pub(crate) mod auth;
 pub(crate) mod config;
 mod key;
@@ -71,6 +72,7 @@ macro_rules! urls_faults {
     )*};
 }
 urls_faults!(json_urls, json_urls_by_header);
+fault_response!(preview_attachment: 400 => BadRequest, 403 => Forbidden, 404 => NotFound, 431 => RequestHeaderFieldsTooLarge, 500 => InternalServerError; other => BadRequest);
 fault_response!(get_auth: 400 => BadRequest, 403 => Forbidden, 404 => NotFound; other => BadRequest);
 fault_response!(get_auth_by_header: 400 => BadRequest, 403 => Forbidden, 404 => NotFound; other => BadRequest);
 fault_response!(move_config: 400 => BadRequest, 403 => Forbidden, 404 => NotFound, 409 => Conflict, 424 => FailedDependency, 500 => InternalServerError; other => BadRequest);
@@ -392,6 +394,8 @@ impl api::server::Api for Api {
             log_level: p.x_apprise_log_level.map(|l| l.to_string()),
             recursion: p.x_apprise_recursion_count.map(types::RecursionCount::get),
             apprise_id: p.x_apprise_id,
+            entry_index: p.x_apprise_notification_index.map(|i| i.as_str().to_owned()),
+            entry_fingerprint: p.x_apprise_notification_fingerprint.map(|f| f.as_str().to_owned()),
         };
         let input = NotifyInput {
             body,
@@ -421,6 +425,8 @@ impl api::server::Api for Api {
             log_level: p.x_apprise_log_level.map(|l| l.to_string()),
             recursion: p.x_apprise_recursion_count.map(types::RecursionCount::get),
             apprise_id: p.x_apprise_id,
+            entry_index: p.x_apprise_notification_index.map(|i| i.as_str().to_owned()),
+            entry_fingerprint: p.x_apprise_notification_fingerprint.map(|f| f.as_str().to_owned()),
         };
         let input = NotifyInput {
             body,
@@ -520,10 +526,7 @@ impl api::server::Api for Api {
         moved!(self, ctx, move_config_by_header, p, None)
     }
 
-    async fn get_auth(
-        &self,
-        req: ops::get_auth::Request<Self>,
-    ) -> Result<ops::get_auth::Response, api::ApiError> {
+    async fn get_auth(&self, req: ops::get_auth::Request<Self>) -> Result<ops::get_auth::Response, api::ApiError> {
         let (p, ctx) = (req.params, &req.context);
         let call = Call::new(ctx);
         answer(
@@ -548,10 +551,7 @@ impl api::server::Api for Api {
         )
     }
 
-    async fn set_auth(
-        &self,
-        req: ops::set_auth::Request<Self>,
-    ) -> Result<ops::set_auth::Response, api::ApiError> {
+    async fn set_auth(&self, req: ops::set_auth::Request<Self>) -> Result<ops::set_auth::Response, api::ApiError> {
         let (p, ctx) = (req.params, &req.context);
         auth_changed!(
             self,
@@ -595,10 +595,7 @@ impl api::server::Api for Api {
         auth_changed!(self, ctx, delete_auth_by_header, delete_auth, config_id(p.x_apprise_config_id.as_ref()), None)
     }
 
-    async fn json_urls(
-        &self,
-        req: ops::json_urls::Request<Self>,
-    ) -> Result<ops::json_urls::Response, api::ApiError> {
+    async fn json_urls(&self, req: ops::json_urls::Request<Self>) -> Result<ops::json_urls::Response, api::ApiError> {
         let (p, ctx) = (req.params, &req.context);
         urls!(self, ctx, json_urls, p, Some(p.key.as_str()))
     }
@@ -609,5 +606,25 @@ impl api::server::Api for Api {
     ) -> Result<ops::json_urls_by_header::Response, api::ApiError> {
         let (p, ctx) = (req.params, &req.context);
         urls!(self, ctx, json_urls_by_header, p, None)
+    }
+
+    async fn preview_attachment(
+        &self,
+        req: ops::preview_attachment::Request<Self>,
+    ) -> Result<ops::preview_attachment::Response, api::ApiError> {
+        use ops::preview_attachment::Response;
+        let (p, ctx) = (req.params, &req.context);
+        let call = Call::new(ctx);
+        answer(server(self).preview_attachment(&call, p.key.as_str(), &p.body.url).await.map(|found| match found {
+            Ok(a) => Response::Ok {
+                x_apprise_content_type: Some(attach::plain_mime(&a.mime)),
+                x_apprise_filename: Some(attach::quote(if a.name.is_empty() { "attachment" } else { &a.name })),
+                content_disposition: Some("attachment".into()),
+                x_content_type_options: Some("nosniff".into()),
+                content_security_policy: Some("sandbox".into()),
+                body: Vec::from(a.data).into(),
+            },
+            Err(refused) => Response::FailedDependency(refused),
+        }))
     }
 }

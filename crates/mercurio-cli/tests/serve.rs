@@ -341,6 +341,82 @@ fn fingerprints_are_signed_with_the_web_auth_secret() {
     assert_ne!(fingerprint("one"), fingerprint("two"));
 }
 
+#[test]
+fn one_stored_entry_is_chosen_by_index_and_fingerprint() {
+    let s = start(&tmpdir("entry"));
+    let (up, rx) = upstream(2, 200);
+    assert_eq!(form(&s.addr, "/add/e", &format!("urls=json://{up}/a,json://{up}/b")).0, 200);
+    let (_, body) = http(&s.addr, "GET", "/json/urls/e", "text/plain", "");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let fp = v["urls"][1]["fingerprint"].as_str().unwrap().to_owned();
+    let send = |headers: &[(&str, &str)]| {
+        let mut all = vec![("Content-Type", "application/json")];
+        all.extend_from_slice(headers);
+        http_full(&s.addr, "POST", "/notify/e", &all, r#"{"body": "one"}"#).0
+    };
+    // Only the second entry gets it, untagged as it is.
+    assert_eq!(send(&[("X-Apprise-Notification-Index", "1"), ("X-Apprise-Notification-Fingerprint", &fp)]), 200);
+    assert_eq!(rx.recv().unwrap()["message"], "one");
+    assert!(rx.recv_timeout(std::time::Duration::from_millis(300)).is_err(), "the first entry got it too");
+    // An entry that is gone, another entry's fingerprint, or a fingerprint alone send nothing.
+    assert_eq!(send(&[("X-Apprise-Notification-Index", "2")]), 400);
+    assert_eq!(send(&[("X-Apprise-Notification-Index", "0"), ("X-Apprise-Notification-Fingerprint", &fp)]), 400);
+    assert_eq!(send(&[("X-Apprise-Notification-Fingerprint", &fp)]), 400);
+}
+
+/// A web server that answers one request with `body` as `text/plain`.
+fn file_server(body: &'static str) -> String {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap().to_string();
+    thread::spawn(move || {
+        let (mut s, _) = l.accept().unwrap();
+        let mut r = BufReader::new(s.try_clone().unwrap());
+        let mut line = String::new();
+        while r.read_line(&mut line).unwrap() > 2 {
+            line.clear();
+        }
+        let head = "Content-Type: text/plain; charset=utf-8\r\nConnection: close";
+        write!(s, "HTTP/1.1 200 OK\r\n{head}\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+    });
+    addr
+}
+
+#[test]
+fn attachment_previews_download_or_say_which_rule_refused() {
+    let json = |s: &Server, url: &str| {
+        let body = format!(r#"{{"url": "http://{url}/a b.txt"}}"#);
+        http_full(&s.addr, "POST", "/attach/p", &[("Content-Type", "application/json")], &body)
+    };
+    // Sends refuse the local network, so previews say that setting.
+    let s = start(&tmpdir("preview-default"));
+    assert_eq!(json(&s, "127.0.0.1:9").0, 404);
+    assert_eq!(form(&s.addr, "/add/p", "urls=json://example.com").0, 200);
+    let (status, _, body) = json(&s, "127.0.0.1:9");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!((status, &v["reason"], &v["setting"]), (424, &"internal".into(), &"APPRISE_ATTACH_REJECT_URL".into()));
+    // Sends may use it, previews still not.
+    let open = [("APPRISE_ATTACH_REJECT_URL", "")];
+    let s = start_with(&tmpdir("preview-open"), &open);
+    assert_eq!(form(&s.addr, "/add/p", "urls=json://example.com").0, 200);
+    let (status, _, body) = json(&s, "127.0.0.1:9");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!((status, &v["setting"]), (424, &"APPRISE_ATTACH_PREVIEW_INTERNAL".into()));
+    // Until they are let in too.
+    let s = start_with(&tmpdir("preview-internal"), &[open[0], ("APPRISE_ATTACH_PREVIEW_INTERNAL", "yes")]);
+    assert_eq!(form(&s.addr, "/add/p", "urls=json://example.com").0, 200);
+    let (status, head, body) = json(&s, &file_server("hello"));
+    assert_eq!((status, body.as_str()), (200, "hello"));
+    // The name keeps the URL's own `%20`, which is encoded again, as apprise-api does.
+    let head = head.to_ascii_lowercase();
+    for h in [
+        "content-type: application/octet-stream",
+        "x-apprise-content-type: text/plain",
+        "x-apprise-filename: a%2520b.txt",
+    ] {
+        assert!(head.contains(h), "{h} missing from {head}");
+    }
+}
+
 fn form(addr: &str, path: &str, body: &str) -> (u16, String) {
     http(addr, "POST", path, "application/x-www-form-urlencoded", body)
 }
