@@ -3,10 +3,10 @@
     dead_code,
     reason = "a handler may build only some of the responses of its operation"
 )]
-use ::honig::__private;
+use ::honig::__private::{Requirement, Scheme};
 #[doc(hidden)]
-pub(crate) const SECURITY_0: &[&[__private::Requirement]] = &[
-    &[(__private::Scheme::Basic("basicAuth"), &[])],
+pub(crate) const SECURITY_0: &[&[Requirement]] = &[
+    &[(Scheme::Basic("basicAuth"), &[])],
     &[],
 ];
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -75,7 +75,11 @@ impl<A: Schemes> SchemeValue<A> {
 }
 /// Health check
 pub(crate) mod status {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, Message, Serialization,
+        encode_header, from_text, joined_header, json_encode_unchecked, new_response,
+        trimmed_header,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "status";
@@ -109,60 +113,118 @@ pub(crate) mod status {
             }
         }
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// `OK`, or the problems found
-            #[status(http::StatusCode::OK)]
-            Ok(OkBody),
-        }
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum ErrorResponse {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
-            /// Why the request failed
-            #[status(http::StatusCode::FORBIDDEN)]
-            Forbidden(ForbiddenBody),
-            /// `OK`, or the problems found
-            #[status(http::StatusCode::EXPECTATION_FAILED)]
-            ExpectationFailed(ExpectationFailedBody),
-        }
-        impl Response {
-            pub(crate) fn into_result(self) -> Result<OkBody, ErrorResponse> {
-                match self {
-                    Self::Ok(body) => Ok(body),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// `OK`, or the problems found
+        Ok(OkBody),
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// `OK`, or the problems found
+        ExpectationFailed(ExpectationFailedBody),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(..) => f.write_str("status 200 (Ok)"),
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::ExpectationFailed(..) => {
+                    f.write_str("status 417 (ExpectationFailed)")
                 }
             }
-            #[must_use]
-            pub(crate) const fn ok(body: OkBody) -> Self {
-                Self::Ok(body)
-            }
-            #[must_use]
-            pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
-                Self::BadRequest(body)
-            }
-            #[must_use]
-            pub(crate) const fn unauthorized(
-                body: UnauthorizedBody,
-                www_authenticate: String,
-            ) -> Self {
-                Self::Unauthorized {
-                    body,
-                    www_authenticate,
+        }
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// `OK`, or the problems found
+        ExpectationFailed(ExpectationFailedBody),
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::ExpectationFailed(..) => {
+                    f.write_str("status 417 (ExpectationFailed)")
                 }
             }
-            #[must_use]
-            pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
-                Self::Forbidden(body)
+        }
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::BadRequest(..) => http::StatusCode::BAD_REQUEST,
+                Self::Unauthorized { .. } => http::StatusCode::UNAUTHORIZED,
+                Self::Forbidden(..) => http::StatusCode::FORBIDDEN,
+                Self::ExpectationFailed(..) => http::StatusCode::EXPECTATION_FAILED,
             }
-            #[must_use]
-            pub(crate) const fn expectation_failed(body: ExpectationFailedBody) -> Self {
-                Self::ExpectationFailed(body)
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
             }
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<OkBody, ErrorResponse> {
+            match self {
+                Self::Ok(body) => Ok(body),
+                Self::BadRequest(body) => Err(ErrorResponse::BadRequest(body)),
+                Self::Unauthorized { body, www_authenticate } => {
+                    Err(ErrorResponse::Unauthorized {
+                        body,
+                        www_authenticate,
+                    })
+                }
+                Self::Forbidden(body) => Err(ErrorResponse::Forbidden(body)),
+                Self::ExpectationFailed(body) => {
+                    Err(ErrorResponse::ExpectationFailed(body))
+                }
+            }
+        }
+        #[must_use]
+        pub(crate) const fn ok(body: OkBody) -> Self {
+            Self::Ok(body)
+        }
+        #[must_use]
+        pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
+            Self::BadRequest(body)
+        }
+        #[must_use]
+        pub(crate) const fn unauthorized(
+            body: UnauthorizedBody,
+            www_authenticate: String,
+        ) -> Self {
+            Self::Unauthorized {
+                body,
+                www_authenticate,
+            }
+        }
+        #[must_use]
+        pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
+            Self::Forbidden(body)
+        }
+        #[must_use]
+        pub(crate) const fn expectation_failed(body: ExpectationFailedBody) -> Self {
+            Self::ExpectationFailed(body)
         }
     }
     pub(crate) type OkBody = super::responses::Health;
@@ -192,7 +254,7 @@ pub(crate) mod status {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         Params,
         Security<A>,
         super::Operation,
@@ -208,22 +270,22 @@ pub(crate) mod status {
             _ => None,
         }
     }
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { request: req, media, .. } = incoming;
+            let DecoderInput { request: req, media, .. } = incoming;
             Ok(Self {
-                x_apprise_config_id: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Config-ID")
-                        .map(__private::trimmed_header),
+                x_apprise_config_id: from_text(
+                    joined_header(req.headers(), "X-Apprise-Config-ID")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
                 media: Media::from_index(media),
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -231,116 +293,106 @@ pub(crate) mod status {
             Ok(
                 match self {
                     Self::Ok(body) => {
-                        let mut r = __private::new_response(http::StatusCode::OK);
+                        let mut r = new_response(http::StatusCode::OK);
                         match body {
                             OkBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             OkBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Forbidden(body) => {
-                        let mut r = __private::new_response(http::StatusCode::FORBIDDEN);
+                        let mut r = new_response(http::StatusCode::FORBIDDEN);
                         match body {
                             ForbiddenBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ForbiddenBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::ExpectationFailed(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::EXPECTATION_FAILED,
-                        );
+                        let mut r = new_response(http::StatusCode::EXPECTATION_FAILED);
                         match body {
                             ExpectationFailedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ExpectationFailedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -353,22 +405,30 @@ pub(crate) mod status {
 }
 /// The current Config ID, which an API call never has
 pub(crate) mod status_current {
-    use ::honig::__private;
+    use ::honig::__private::{
+        EncodeResponse, Message, Serialization, encode_header, json_encode_unchecked,
+        new_response,
+    };
     use ::honig::http;
     pub(crate) const NAME: &str = "status_current";
     pub(crate) const METHOD: &str = "GET";
     pub(crate) const PATH: &str = "/status/@";
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+            }
         }
     }
+    impl std::error::Error for Response {}
     impl Response {
         #[must_use]
         pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
@@ -409,7 +469,7 @@ pub(crate) mod status_current {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         (),
         Security<A>,
         super::Operation,
@@ -425,7 +485,7 @@ pub(crate) mod status_current {
             _ => None,
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -433,54 +493,46 @@ pub(crate) mod status_current {
             Ok(
                 match self {
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -493,7 +545,11 @@ pub(crate) mod status_current {
 }
 /// Health check after the Config ID's own login
 pub(crate) mod status_key {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, Message, Serialization, Style,
+        encode_header, from_text, joined_header, json_encode_unchecked, new_response,
+        path_param, trimmed_header,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "status_key";
@@ -529,67 +585,130 @@ pub(crate) mod status_key {
             }
         }
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// `OK`, or the problems found
-            #[status(http::StatusCode::OK)]
-            Ok(OkBody),
-        }
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum ErrorResponse {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
-            /// Why the request failed
-            #[status(http::StatusCode::FORBIDDEN)]
-            Forbidden(ForbiddenBody),
-            /// Why the request failed
-            #[status(http::StatusCode::NOT_FOUND)]
-            NotFound(NotFoundBody),
-            /// `OK`, or the problems found
-            #[status(http::StatusCode::EXPECTATION_FAILED)]
-            ExpectationFailed(ExpectationFailedBody),
-        }
-        impl Response {
-            pub(crate) fn into_result(self) -> Result<OkBody, ErrorResponse> {
-                match self {
-                    Self::Ok(body) => Ok(body),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// `OK`, or the problems found
+        Ok(OkBody),
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// `OK`, or the problems found
+        ExpectationFailed(ExpectationFailedBody),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(..) => f.write_str("status 200 (Ok)"),
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::ExpectationFailed(..) => {
+                    f.write_str("status 417 (ExpectationFailed)")
                 }
             }
-            #[must_use]
-            pub(crate) const fn ok(body: OkBody) -> Self {
-                Self::Ok(body)
-            }
-            #[must_use]
-            pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
-                Self::BadRequest(body)
-            }
-            #[must_use]
-            pub(crate) const fn unauthorized(
-                body: UnauthorizedBody,
-                www_authenticate: String,
-            ) -> Self {
-                Self::Unauthorized {
-                    body,
-                    www_authenticate,
+        }
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// `OK`, or the problems found
+        ExpectationFailed(ExpectationFailedBody),
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::ExpectationFailed(..) => {
+                    f.write_str("status 417 (ExpectationFailed)")
                 }
             }
-            #[must_use]
-            pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
-                Self::Forbidden(body)
+        }
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::BadRequest(..) => http::StatusCode::BAD_REQUEST,
+                Self::Unauthorized { .. } => http::StatusCode::UNAUTHORIZED,
+                Self::Forbidden(..) => http::StatusCode::FORBIDDEN,
+                Self::NotFound(..) => http::StatusCode::NOT_FOUND,
+                Self::ExpectationFailed(..) => http::StatusCode::EXPECTATION_FAILED,
             }
-            #[must_use]
-            pub(crate) const fn not_found(body: NotFoundBody) -> Self {
-                Self::NotFound(body)
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
             }
-            #[must_use]
-            pub(crate) const fn expectation_failed(body: ExpectationFailedBody) -> Self {
-                Self::ExpectationFailed(body)
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<OkBody, ErrorResponse> {
+            match self {
+                Self::Ok(body) => Ok(body),
+                Self::BadRequest(body) => Err(ErrorResponse::BadRequest(body)),
+                Self::Unauthorized { body, www_authenticate } => {
+                    Err(ErrorResponse::Unauthorized {
+                        body,
+                        www_authenticate,
+                    })
+                }
+                Self::Forbidden(body) => Err(ErrorResponse::Forbidden(body)),
+                Self::NotFound(body) => Err(ErrorResponse::NotFound(body)),
+                Self::ExpectationFailed(body) => {
+                    Err(ErrorResponse::ExpectationFailed(body))
+                }
             }
+        }
+        #[must_use]
+        pub(crate) const fn ok(body: OkBody) -> Self {
+            Self::Ok(body)
+        }
+        #[must_use]
+        pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
+            Self::BadRequest(body)
+        }
+        #[must_use]
+        pub(crate) const fn unauthorized(
+            body: UnauthorizedBody,
+            www_authenticate: String,
+        ) -> Self {
+            Self::Unauthorized {
+                body,
+                www_authenticate,
+            }
+        }
+        #[must_use]
+        pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
+            Self::Forbidden(body)
+        }
+        #[must_use]
+        pub(crate) const fn not_found(body: NotFoundBody) -> Self {
+            Self::NotFound(body)
+        }
+        #[must_use]
+        pub(crate) const fn expectation_failed(body: ExpectationFailedBody) -> Self {
+            Self::ExpectationFailed(body)
         }
     }
     pub(crate) type OkBody = super::responses::Health;
@@ -620,7 +739,7 @@ pub(crate) mod status_key {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         Params,
         Security<A>,
         super::Operation,
@@ -636,28 +755,23 @@ pub(crate) mod status_key {
             _ => None,
         }
     }
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { request: req, captures, media, .. } = incoming;
+            let DecoderInput { request: req, captures, media, .. } = incoming;
             Ok(Self {
-                key: __private::path_param(
-                    captures,
-                    0,
-                    __private::Style::Simple,
-                    "/path/key",
-                )?,
-                x_apprise_config_id: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Config-ID")
-                        .map(__private::trimmed_header),
+                key: path_param(captures, 0, Style::Simple, "/path/key")?,
+                x_apprise_config_id: from_text(
+                    joined_header(req.headers(), "X-Apprise-Config-ID")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
                 media: Media::from_index(media),
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -665,136 +779,126 @@ pub(crate) mod status_key {
             Ok(
                 match self {
                     Self::Ok(body) => {
-                        let mut r = __private::new_response(http::StatusCode::OK);
+                        let mut r = new_response(http::StatusCode::OK);
                         match body {
                             OkBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             OkBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Forbidden(body) => {
-                        let mut r = __private::new_response(http::StatusCode::FORBIDDEN);
+                        let mut r = new_response(http::StatusCode::FORBIDDEN);
                         match body {
                             ForbiddenBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ForbiddenBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::NotFound(body) => {
-                        let mut r = __private::new_response(http::StatusCode::NOT_FOUND);
+                        let mut r = new_response(http::StatusCode::NOT_FOUND);
                         match body {
                             NotFoundBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             NotFoundBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::ExpectationFailed(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::EXPECTATION_FAILED,
-                        );
+                        let mut r = new_response(http::StatusCode::EXPECTATION_FAILED);
                         match body {
                             ExpectationFailedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ExpectationFailedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -807,7 +911,11 @@ pub(crate) mod status_key {
 }
 /// Supported services
 pub(crate) mod details {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, JsonText, Message, Serialization,
+        body_response, encode_header, from_text, joined_header, json_encode_unchecked,
+        new_response, query_text, trimmed_header,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "details";
@@ -820,54 +928,100 @@ pub(crate) mod details {
         /// A loose boolean: also list disabled services
         pub(crate) all: Option<String>,
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// The services and their URL templates
-            #[status(http::StatusCode::OK)]
-            #[show_body]
-            Ok(types::Details),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// The services and their URL templates
+        Ok(types::Details),
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(body) => write!(f, "status 200 (Ok): {}", JsonText(body)),
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+            }
         }
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum ErrorResponse {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
-            /// Why the request failed
-            #[status(http::StatusCode::FORBIDDEN)]
-            Forbidden(ForbiddenBody),
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+            }
         }
-        impl Response {
-            pub(crate) fn into_result(self) -> Result<types::Details, ErrorResponse> {
-                match self {
-                    Self::Ok(body) => Ok(body),
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::BadRequest(..) => http::StatusCode::BAD_REQUEST,
+                Self::Unauthorized { .. } => http::StatusCode::UNAUTHORIZED,
+                Self::Forbidden(..) => http::StatusCode::FORBIDDEN,
+            }
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
+            }
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<types::Details, ErrorResponse> {
+            match self {
+                Self::Ok(body) => Ok(body),
+                Self::BadRequest(body) => Err(ErrorResponse::BadRequest(body)),
+                Self::Unauthorized { body, www_authenticate } => {
+                    Err(ErrorResponse::Unauthorized {
+                        body,
+                        www_authenticate,
+                    })
                 }
+                Self::Forbidden(body) => Err(ErrorResponse::Forbidden(body)),
             }
-            #[must_use]
-            pub(crate) const fn ok(body: types::Details) -> Self {
-                Self::Ok(body)
+        }
+        #[must_use]
+        pub(crate) const fn ok(body: types::Details) -> Self {
+            Self::Ok(body)
+        }
+        #[must_use]
+        pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
+            Self::BadRequest(body)
+        }
+        #[must_use]
+        pub(crate) const fn unauthorized(
+            body: UnauthorizedBody,
+            www_authenticate: String,
+        ) -> Self {
+            Self::Unauthorized {
+                body,
+                www_authenticate,
             }
-            #[must_use]
-            pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
-                Self::BadRequest(body)
-            }
-            #[must_use]
-            pub(crate) const fn unauthorized(
-                body: UnauthorizedBody,
-                www_authenticate: String,
-            ) -> Self {
-                Self::Unauthorized {
-                    body,
-                    www_authenticate,
-                }
-            }
-            #[must_use]
-            pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
-                Self::Forbidden(body)
-            }
+        }
+        #[must_use]
+        pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
+            Self::Forbidden(body)
         }
     }
     pub(crate) type BadRequestBody = super::responses::Error;
@@ -895,7 +1049,7 @@ pub(crate) mod details {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         Params,
         Security<A>,
         super::Operation,
@@ -911,25 +1065,23 @@ pub(crate) mod details {
             _ => None,
         }
     }
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { request: req, query, .. } = incoming;
+            let DecoderInput { request: req, query, .. } = incoming;
             Ok(Self {
-                x_apprise_config_id: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Config-ID")
-                        .map(__private::trimmed_header),
+                x_apprise_config_id: from_text(
+                    joined_header(req.headers(), "X-Apprise-Config-ID")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
-                all: __private::from_text(
-                    __private::query_text(query, "all", "/query/all")?,
-                    "/query/all",
-                )?,
+                all: query_text(query, "all", "/query/all")
+                    .and_then(|text| from_text(text, "/query/all"))?,
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -937,81 +1089,73 @@ pub(crate) mod details {
             Ok(
                 match self {
                     Self::Ok(body) => {
-                        __private::body_response(
+                        body_response(
                             http::StatusCode::OK,
                             "application/json",
-                            __private::json_encode_unchecked(&body)?,
+                            json_encode_unchecked(&body)?,
                         )
                     }
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Forbidden(body) => {
-                        let mut r = __private::new_response(http::StatusCode::FORBIDDEN);
+                        let mut r = new_response(http::StatusCode::FORBIDDEN);
                         match body {
                             ForbiddenBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ForbiddenBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -1024,44 +1168,83 @@ pub(crate) mod details {
 }
 /// Request counters, Prometheus text format
 pub(crate) mod metrics {
-    use ::honig::__private;
+    use ::honig::__private::{
+        EncodeResponse, JsonText, Message, Serialization, body_response, encode_header,
+        json_encode_unchecked, new_response,
+    };
     use ::honig::http;
     pub(crate) const NAME: &str = "metrics";
     pub(crate) const METHOD: &str = "GET";
     pub(crate) const PATH: &str = "/metrics";
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// The counters
-            #[status(http::StatusCode::OK)]
-            #[show_body]
-            Ok(String),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// The counters
+        Ok(String),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(body) => write!(f, "status 200 (Ok): {}", JsonText(body)),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+            }
         }
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum ErrorResponse {
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+            }
         }
-        impl Response {
-            pub(crate) fn into_result(self) -> Result<String, ErrorResponse> {
-                match self {
-                    Self::Ok(body) => Ok(body),
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::Unauthorized { .. } => http::StatusCode::UNAUTHORIZED,
+            }
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
+            }
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<String, ErrorResponse> {
+            match self {
+                Self::Ok(body) => Ok(body),
+                Self::Unauthorized { body, www_authenticate } => {
+                    Err(ErrorResponse::Unauthorized {
+                        body,
+                        www_authenticate,
+                    })
                 }
             }
-            #[must_use]
-            pub(crate) const fn ok(body: String) -> Self {
-                Self::Ok(body)
-            }
-            #[must_use]
-            pub(crate) const fn unauthorized(
-                body: UnauthorizedBody,
-                www_authenticate: String,
-            ) -> Self {
-                Self::Unauthorized {
-                    body,
-                    www_authenticate,
-                }
+        }
+        #[must_use]
+        pub(crate) const fn ok(body: String) -> Self {
+            Self::Ok(body)
+        }
+        #[must_use]
+        pub(crate) const fn unauthorized(
+            body: UnauthorizedBody,
+            www_authenticate: String,
+        ) -> Self {
+            Self::Unauthorized {
+                body,
+                www_authenticate,
             }
         }
     }
@@ -1088,7 +1271,7 @@ pub(crate) mod metrics {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         (),
         Security<A>,
         super::Operation,
@@ -1104,7 +1287,7 @@ pub(crate) mod metrics {
             _ => None,
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -1112,39 +1295,33 @@ pub(crate) mod metrics {
             Ok(
                 match self {
                     Self::Ok(body) => {
-                        __private::body_response(
+                        body_response(
                             http::StatusCode::OK,
                             "text/plain; version=0.0.4; charset=utf-8",
                             String::into_bytes(body),
                         )
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -1157,7 +1334,13 @@ pub(crate) mod metrics {
 }
 /// Without `urls`, an `X-Apprise-Config-ID` header sends through that stored configuration instead, as apprise-api v2 clients expect; without either, `APPRISE_STATELESS_URLS` when it is set.
 pub(crate) mod notify_stateless {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, Explode, Incoming, Message,
+        Serialization, Shape, Style, check_media, decode_query, encode_header,
+        form_decode_styled, from_param, from_text, joined_header, json_decode,
+        json_encode_unchecked, media_matches, multipart_decode, new_response, set_items,
+        text_decode, trimmed_header, without_keys,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "notify_stateless";
@@ -1234,117 +1417,230 @@ pub(crate) mod notify_stateless {
         pub(crate) cache_control: Option<String>,
         pub(crate) x_accel_buffering: Option<String>,
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// Sent; the logs of the call
-            #[status(http::StatusCode::OK)]
-            Ok {
-                body: OkBody,
-                /// `no-cache` on a live stream
-                cache_control: Option<String>,
-                /// `no` on a live stream, so that nginx passes each event on
-                x_accel_buffering: Option<String>,
-            },
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// Sent; the logs of the call
+        Ok {
+            body: OkBody,
+            /// `no-cache` on a live stream
+            cache_control: Option<String>,
+            /// `no` on a live stream, so that nginx passes each event on
+            x_accel_buffering: Option<String>,
+        },
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        NotAcceptable(NotAcceptableBody),
+        /// Why the request failed
+        PayloadTooLarge(PayloadTooLargeBody),
+        /// Every service failed, or some did; the logs of the call
+        FailedDependency(FailedDependencyBody),
+        /// The JSON or text body is larger than `APPRISE_UPLOAD_MAX_MEMORY_SIZE` (files do not count)
+        RequestHeaderFieldsTooLarge(RequestHeaderFieldsTooLargeBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+        /// Too many requests in progress, or too many live streams
+        ServiceUnavailable { body: ServiceUnavailableBody, retry_after: i64 },
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok { .. } => f.write_str("status 200 (Ok)"),
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::NotAcceptable(..) => f.write_str("status 406 (NotAcceptable)"),
+                Self::PayloadTooLarge(..) => f.write_str("status 413 (PayloadTooLarge)"),
+                Self::FailedDependency(..) => {
+                    f.write_str("status 424 (FailedDependency)")
+                }
+                Self::RequestHeaderFieldsTooLarge(..) => {
+                    f.write_str("status 431 (RequestHeaderFieldsTooLarge)")
+                }
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
+                }
+                Self::ServiceUnavailable { .. } => {
+                    f.write_str("status 503 (ServiceUnavailable)")
+                }
+            }
         }
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum ErrorResponse {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
-            /// Why the request failed
-            #[status(http::StatusCode::FORBIDDEN)]
-            Forbidden(ForbiddenBody),
-            /// Why the request failed
-            #[status(http::StatusCode::NOT_FOUND)]
-            NotFound(NotFoundBody),
-            /// Why the request failed
-            #[status(http::StatusCode::NOT_ACCEPTABLE)]
-            NotAcceptable(NotAcceptableBody),
-            /// Why the request failed
-            #[status(http::StatusCode::PAYLOAD_TOO_LARGE)]
-            PayloadTooLarge(PayloadTooLargeBody),
-            /// Every service failed, or some did; the logs of the call
-            #[status(http::StatusCode::FAILED_DEPENDENCY)]
-            FailedDependency(FailedDependencyBody),
-            /// The JSON or text body is larger than `APPRISE_UPLOAD_MAX_MEMORY_SIZE` (files do not count)
-            #[status(http::StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE)]
-            RequestHeaderFieldsTooLarge(RequestHeaderFieldsTooLargeBody),
-            /// Why the request failed
-            #[status(http::StatusCode::INTERNAL_SERVER_ERROR)]
-            InternalServerError(InternalServerErrorBody),
-            /// Too many requests in progress, or too many live streams
-            #[status(http::StatusCode::SERVICE_UNAVAILABLE)]
-            ServiceUnavailable { body: ServiceUnavailableBody, retry_after: i64 },
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        NotAcceptable(NotAcceptableBody),
+        /// Why the request failed
+        PayloadTooLarge(PayloadTooLargeBody),
+        /// Every service failed, or some did; the logs of the call
+        FailedDependency(FailedDependencyBody),
+        /// The JSON or text body is larger than `APPRISE_UPLOAD_MAX_MEMORY_SIZE` (files do not count)
+        RequestHeaderFieldsTooLarge(RequestHeaderFieldsTooLargeBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+        /// Too many requests in progress, or too many live streams
+        ServiceUnavailable { body: ServiceUnavailableBody, retry_after: i64 },
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::NotAcceptable(..) => f.write_str("status 406 (NotAcceptable)"),
+                Self::PayloadTooLarge(..) => f.write_str("status 413 (PayloadTooLarge)"),
+                Self::FailedDependency(..) => {
+                    f.write_str("status 424 (FailedDependency)")
+                }
+                Self::RequestHeaderFieldsTooLarge(..) => {
+                    f.write_str("status 431 (RequestHeaderFieldsTooLarge)")
+                }
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
+                }
+                Self::ServiceUnavailable { .. } => {
+                    f.write_str("status 503 (ServiceUnavailable)")
+                }
+            }
         }
-        impl Response {
-            pub(crate) fn into_result(self) -> Result<Success, ErrorResponse> {
-                match self {
-                    Self::Ok { body, cache_control, x_accel_buffering } => {
-                        Ok(Success {
-                            body,
-                            cache_control,
-                            x_accel_buffering,
-                        })
-                    }
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::BadRequest(..) => http::StatusCode::BAD_REQUEST,
+                Self::Unauthorized { .. } => http::StatusCode::UNAUTHORIZED,
+                Self::Forbidden(..) => http::StatusCode::FORBIDDEN,
+                Self::NotFound(..) => http::StatusCode::NOT_FOUND,
+                Self::NotAcceptable(..) => http::StatusCode::NOT_ACCEPTABLE,
+                Self::PayloadTooLarge(..) => http::StatusCode::PAYLOAD_TOO_LARGE,
+                Self::FailedDependency(..) => http::StatusCode::FAILED_DEPENDENCY,
+                Self::RequestHeaderFieldsTooLarge(..) => {
+                    http::StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE
+                }
+                Self::InternalServerError(..) => http::StatusCode::INTERNAL_SERVER_ERROR,
+                Self::ServiceUnavailable { .. } => http::StatusCode::SERVICE_UNAVAILABLE,
+            }
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
+            }
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<Success, ErrorResponse> {
+            match self {
+                Self::Ok { body, cache_control, x_accel_buffering } => {
+                    Ok(Success {
+                        body,
+                        cache_control,
+                        x_accel_buffering,
+                    })
+                }
+                Self::BadRequest(body) => Err(ErrorResponse::BadRequest(body)),
+                Self::Unauthorized { body, www_authenticate } => {
+                    Err(ErrorResponse::Unauthorized {
+                        body,
+                        www_authenticate,
+                    })
+                }
+                Self::Forbidden(body) => Err(ErrorResponse::Forbidden(body)),
+                Self::NotFound(body) => Err(ErrorResponse::NotFound(body)),
+                Self::NotAcceptable(body) => Err(ErrorResponse::NotAcceptable(body)),
+                Self::PayloadTooLarge(body) => Err(ErrorResponse::PayloadTooLarge(body)),
+                Self::FailedDependency(body) => {
+                    Err(ErrorResponse::FailedDependency(body))
+                }
+                Self::RequestHeaderFieldsTooLarge(body) => {
+                    Err(ErrorResponse::RequestHeaderFieldsTooLarge(body))
+                }
+                Self::InternalServerError(body) => {
+                    Err(ErrorResponse::InternalServerError(body))
+                }
+                Self::ServiceUnavailable { body, retry_after } => {
+                    Err(ErrorResponse::ServiceUnavailable {
+                        body,
+                        retry_after,
+                    })
                 }
             }
-            #[must_use]
-            pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
-                Self::BadRequest(body)
+        }
+        #[must_use]
+        pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
+            Self::BadRequest(body)
+        }
+        #[must_use]
+        pub(crate) const fn unauthorized(
+            body: UnauthorizedBody,
+            www_authenticate: String,
+        ) -> Self {
+            Self::Unauthorized {
+                body,
+                www_authenticate,
             }
-            #[must_use]
-            pub(crate) const fn unauthorized(
-                body: UnauthorizedBody,
-                www_authenticate: String,
-            ) -> Self {
-                Self::Unauthorized {
-                    body,
-                    www_authenticate,
-                }
-            }
-            #[must_use]
-            pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
-                Self::Forbidden(body)
-            }
-            #[must_use]
-            pub(crate) const fn not_found(body: NotFoundBody) -> Self {
-                Self::NotFound(body)
-            }
-            #[must_use]
-            pub(crate) const fn not_acceptable(body: NotAcceptableBody) -> Self {
-                Self::NotAcceptable(body)
-            }
-            #[must_use]
-            pub(crate) const fn payload_too_large(body: PayloadTooLargeBody) -> Self {
-                Self::PayloadTooLarge(body)
-            }
-            #[must_use]
-            pub(crate) const fn failed_dependency(body: FailedDependencyBody) -> Self {
-                Self::FailedDependency(body)
-            }
-            #[must_use]
-            pub(crate) const fn request_header_fields_too_large(
-                body: RequestHeaderFieldsTooLargeBody,
-            ) -> Self {
-                Self::RequestHeaderFieldsTooLarge(body)
-            }
-            #[must_use]
-            pub(crate) const fn internal_server_error(body: InternalServerErrorBody) -> Self {
-                Self::InternalServerError(body)
-            }
-            #[must_use]
-            pub(crate) const fn service_unavailable(
-                body: ServiceUnavailableBody,
-                retry_after: i64,
-            ) -> Self {
-                Self::ServiceUnavailable {
-                    body,
-                    retry_after,
-                }
+        }
+        #[must_use]
+        pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
+            Self::Forbidden(body)
+        }
+        #[must_use]
+        pub(crate) const fn not_found(body: NotFoundBody) -> Self {
+            Self::NotFound(body)
+        }
+        #[must_use]
+        pub(crate) const fn not_acceptable(body: NotAcceptableBody) -> Self {
+            Self::NotAcceptable(body)
+        }
+        #[must_use]
+        pub(crate) const fn payload_too_large(body: PayloadTooLargeBody) -> Self {
+            Self::PayloadTooLarge(body)
+        }
+        #[must_use]
+        pub(crate) const fn failed_dependency(body: FailedDependencyBody) -> Self {
+            Self::FailedDependency(body)
+        }
+        #[must_use]
+        pub(crate) const fn request_header_fields_too_large(
+            body: RequestHeaderFieldsTooLargeBody,
+        ) -> Self {
+            Self::RequestHeaderFieldsTooLarge(body)
+        }
+        #[must_use]
+        pub(crate) const fn internal_server_error(
+            body: InternalServerErrorBody,
+        ) -> Self {
+            Self::InternalServerError(body)
+        }
+        #[must_use]
+        pub(crate) const fn service_unavailable(
+            body: ServiceUnavailableBody,
+            retry_after: i64,
+        ) -> Self {
+            Self::ServiceUnavailable {
+                body,
+                retry_after,
             }
         }
     }
@@ -1392,7 +1688,7 @@ pub(crate) mod notify_stateless {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         Params,
         Security<A>,
         super::Operation,
@@ -1408,13 +1704,13 @@ pub(crate) mod notify_stateless {
             _ => None,
         }
     }
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { request: req, query, body, media, .. } = incoming;
-            __private::check_media(
-                __private::Message::content_type(req),
+            let DecoderInput { request: req, query, body, media, .. } = incoming;
+            check_media(
+                Message::content_type(req),
                 &[
                     "application/json",
                     "application/x-www-form-urlencoded",
@@ -1425,135 +1721,121 @@ pub(crate) mod notify_stateless {
                 ],
             )?;
             Ok(Self {
-                x_apprise_config_id: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Config-ID")
-                        .map(__private::trimmed_header),
+                x_apprise_config_id: from_text(
+                    joined_header(req.headers(), "X-Apprise-Config-ID")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
-                x_apprise_title: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Title")
-                        .map(__private::trimmed_header),
+                x_apprise_title: from_text(
+                    joined_header(req.headers(), "X-Apprise-Title").map(trimmed_header),
                     "/header/X-Apprise-Title",
                 )?,
-                x_apprise_type: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Type")
-                        .map(__private::trimmed_header),
+                x_apprise_type: from_text(
+                    joined_header(req.headers(), "X-Apprise-Type").map(trimmed_header),
                     "/header/X-Apprise-Type",
                 )?,
-                x_apprise_tag: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Tag")
-                        .map(__private::trimmed_header),
+                x_apprise_tag: from_text(
+                    joined_header(req.headers(), "X-Apprise-Tag").map(trimmed_header),
                     "/header/X-Apprise-Tag",
                 )?,
-                x_apprise_template: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Template")
-                        .map(__private::trimmed_header),
+                x_apprise_template: from_text(
+                    joined_header(req.headers(), "X-Apprise-Template")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Template",
                 )?,
-                x_apprise_log_level: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Log-Level")
-                        .map(__private::trimmed_header),
+                x_apprise_log_level: from_text(
+                    joined_header(req.headers(), "X-Apprise-Log-Level")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Log-Level",
                 )?,
-                x_apprise_recursion_count: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Recursion-Count")
-                        .map(__private::trimmed_header),
+                x_apprise_recursion_count: from_text(
+                    joined_header(req.headers(), "X-Apprise-Recursion-Count")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Recursion-Count",
                 )?,
-                x_apprise_id: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-ID")
-                        .map(__private::trimmed_header),
+                x_apprise_id: from_text(
+                    joined_header(req.headers(), "X-Apprise-ID").map(trimmed_header),
                     "/header/X-Apprise-ID",
                 )?,
-                query: __private::from_param(
-                    __private::without_keys(
-                        __private::decode_query(
+                query: from_param(
+                    without_keys(
+                        decode_query(
                             query,
                             "query",
                             "/query/query",
-                            __private::Style::Form,
-                            __private::Shape::Object,
-                            true,
+                            Style::Form,
+                            Shape::Object,
+                            Explode(true),
                         )?,
                         &[],
                     ),
                     "/query/query",
                 )?,
                 body: if body.is_empty()
-                    && __private::Message::header(req, "content-type").is_none()
+                    && Message::header(req, "content-type").is_none()
                 {
                     None
                 } else {
                     Some(
-                        if __private::media_matches(
-                            __private::Message::content_type(req),
-                            "application/json",
-                        ) {
-                            Body::Json(Box::new(__private::json_decode(None, &body)?))
-                        } else if __private::media_matches(
-                            __private::Message::content_type(req),
+                        if media_matches(
+                            Message::content_type(req),
                             "application/x-www-form-urlencoded",
                         ) {
                             Body::XWwwFormUrlencoded(
-                                __private::form_decode_styled(
-                                    None,
+                                form_decode_styled(
+                                    Incoming,
                                     &body,
                                     &[
                                         (
                                             "template",
-                                            __private::Style::DeepObject,
-                                            __private::Shape::Primitive,
-                                            true,
+                                            Style::DeepObject,
+                                            Shape::Primitive,
+                                            Explode(true),
                                         ),
-                                        (
-                                            "attach",
-                                            __private::Style::Form,
-                                            __private::Shape::Primitive,
-                                            true,
-                                        ),
+                                        ("attach", Style::Form, Shape::Primitive, Explode(true)),
                                         (
                                             "attachment",
-                                            __private::Style::Form,
-                                            __private::Shape::Primitive,
-                                            true,
+                                            Style::Form,
+                                            Shape::Primitive,
+                                            Explode(true),
                                         ),
                                         (
                                             "attachments",
-                                            __private::Style::Form,
-                                            __private::Shape::Primitive,
-                                            true,
+                                            Style::Form,
+                                            Shape::Primitive,
+                                            Explode(true),
                                         ),
                                     ],
                                 )?,
                             )
-                        } else if __private::media_matches(
-                            __private::Message::content_type(req),
+                        } else if media_matches(
+                            Message::content_type(req),
                             "multipart/form-data",
                         ) {
                             Body::FormData(
-                                __private::multipart_decode(
-                                    None,
-                                    __private::Message::content_type(req),
+                                multipart_decode(
+                                    Incoming,
+                                    Message::content_type(req),
                                     body,
                                 )?,
                             )
-                        } else if __private::media_matches(
-                            __private::Message::content_type(req),
+                        } else if media_matches(
+                            Message::content_type(req),
                             "text/plain",
                         ) {
-                            Body::Plain(__private::text_decode(None, &body)?)
-                        } else if __private::media_matches(
-                            __private::Message::content_type(req),
+                            Body::Plain(text_decode(Incoming, &body)?)
+                        } else if media_matches(
+                            Message::content_type(req),
                             "text/html",
                         ) {
-                            Body::Html(__private::text_decode(None, &body)?)
-                        } else if __private::media_matches(
-                            __private::Message::content_type(req),
+                            Body::Html(text_decode(Incoming, &body)?)
+                        } else if media_matches(
+                            Message::content_type(req),
                             "text/markdown",
                         ) {
-                            Body::Markdown(__private::text_decode(None, &body)?)
+                            Body::Markdown(text_decode(Incoming, &body)?)
                         } else {
-                            Body::Json(Box::new(__private::json_decode(None, &body)?))
+                            Body::Json(Box::new(json_decode(Incoming, &body)?))
                         },
                     )
                 },
@@ -1561,7 +1843,7 @@ pub(crate) mod notify_stateless {
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -1569,47 +1851,43 @@ pub(crate) mod notify_stateless {
             Ok(
                 match self {
                     Self::Ok { body, cache_control, x_accel_buffering } => {
-                        let mut r = __private::new_response(http::StatusCode::OK);
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::OK);
+                        if let Some(h) = encode_header(
                             &cache_control,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(&mut r, "Cache-Control", h)?;
+                            Message::set_header(&mut r, "Cache-Control", h)?;
                         }
-                        if let Some(h) = __private::encode_header(
+                        if let Some(h) = encode_header(
                             &x_accel_buffering,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "X-Accel-Buffering",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "X-Accel-Buffering", h)?;
                         }
                         match body {
                             OkBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             OkBody::Html(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/html",
                                     String::into_bytes(b),
                                 );
                             }
                             OkBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                             OkBody::EventStream(b) => {
-                                __private::set_items(
+                                set_items(
                                     &mut r,
                                     "text/event-stream",
                                     b,
@@ -1620,239 +1898,223 @@ pub(crate) mod notify_stateless {
                         r
                     }
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Forbidden(body) => {
-                        let mut r = __private::new_response(http::StatusCode::FORBIDDEN);
+                        let mut r = new_response(http::StatusCode::FORBIDDEN);
                         match body {
                             ForbiddenBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ForbiddenBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::NotFound(body) => {
-                        let mut r = __private::new_response(http::StatusCode::NOT_FOUND);
+                        let mut r = new_response(http::StatusCode::NOT_FOUND);
                         match body {
                             NotFoundBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             NotFoundBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::NotAcceptable(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::NOT_ACCEPTABLE,
-                        );
+                        let mut r = new_response(http::StatusCode::NOT_ACCEPTABLE);
                         match body {
                             NotAcceptableBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             NotAcceptableBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::PayloadTooLarge(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::PAYLOAD_TOO_LARGE,
-                        );
+                        let mut r = new_response(http::StatusCode::PAYLOAD_TOO_LARGE);
                         match body {
                             PayloadTooLargeBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             PayloadTooLargeBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::FailedDependency(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::FAILED_DEPENDENCY,
-                        );
+                        let mut r = new_response(http::StatusCode::FAILED_DEPENDENCY);
                         match body {
                             FailedDependencyBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             FailedDependencyBody::Html(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/html",
                                     String::into_bytes(b),
                                 );
                             }
                             FailedDependencyBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::RequestHeaderFieldsTooLarge(body) => {
-                        let mut r = __private::new_response(
+                        let mut r = new_response(
                             http::StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE,
                         );
                         match body {
                             RequestHeaderFieldsTooLargeBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             RequestHeaderFieldsTooLargeBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::InternalServerError(body) => {
-                        let mut r = __private::new_response(
+                        let mut r = new_response(
                             http::StatusCode::INTERNAL_SERVER_ERROR,
                         );
                         match body {
                             InternalServerErrorBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             InternalServerErrorBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::ServiceUnavailable { body, retry_after } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::SERVICE_UNAVAILABLE,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::SERVICE_UNAVAILABLE);
+                        if let Some(h) = encode_header(
                             &retry_after,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(&mut r, "Retry-After", h)?;
+                            Message::set_header(&mut r, "Retry-After", h)?;
                         }
                         match body {
                             ServiceUnavailableBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ServiceUnavailableBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -1865,7 +2127,13 @@ pub(crate) mod notify_stateless {
 }
 /// Send through the stored configuration
 pub(crate) mod notify {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, Explode, Incoming, Message,
+        Serialization, Shape, Style, check_media, decode_query, encode_header,
+        form_decode_styled, from_param, from_text, joined_header, json_decode,
+        json_encode_unchecked, media_matches, multipart_decode, new_response, path_param,
+        set_items, text_decode, trimmed_header, without_keys,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "notify";
@@ -1944,117 +2212,230 @@ pub(crate) mod notify {
         pub(crate) cache_control: Option<String>,
         pub(crate) x_accel_buffering: Option<String>,
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// Sent; the logs of the call
-            #[status(http::StatusCode::OK)]
-            Ok {
-                body: OkBody,
-                /// `no-cache` on a live stream
-                cache_control: Option<String>,
-                /// `no` on a live stream, so that nginx passes each event on
-                x_accel_buffering: Option<String>,
-            },
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// Sent; the logs of the call
+        Ok {
+            body: OkBody,
+            /// `no-cache` on a live stream
+            cache_control: Option<String>,
+            /// `no` on a live stream, so that nginx passes each event on
+            x_accel_buffering: Option<String>,
+        },
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        NotAcceptable(NotAcceptableBody),
+        /// Why the request failed
+        PayloadTooLarge(PayloadTooLargeBody),
+        /// Every service failed, or some did; the logs of the call
+        FailedDependency(FailedDependencyBody),
+        /// The JSON or text body is larger than `APPRISE_UPLOAD_MAX_MEMORY_SIZE` (files do not count)
+        RequestHeaderFieldsTooLarge(RequestHeaderFieldsTooLargeBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+        /// Too many requests in progress, or too many live streams
+        ServiceUnavailable { body: ServiceUnavailableBody, retry_after: i64 },
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok { .. } => f.write_str("status 200 (Ok)"),
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::NotAcceptable(..) => f.write_str("status 406 (NotAcceptable)"),
+                Self::PayloadTooLarge(..) => f.write_str("status 413 (PayloadTooLarge)"),
+                Self::FailedDependency(..) => {
+                    f.write_str("status 424 (FailedDependency)")
+                }
+                Self::RequestHeaderFieldsTooLarge(..) => {
+                    f.write_str("status 431 (RequestHeaderFieldsTooLarge)")
+                }
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
+                }
+                Self::ServiceUnavailable { .. } => {
+                    f.write_str("status 503 (ServiceUnavailable)")
+                }
+            }
         }
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum ErrorResponse {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
-            /// Why the request failed
-            #[status(http::StatusCode::FORBIDDEN)]
-            Forbidden(ForbiddenBody),
-            /// Why the request failed
-            #[status(http::StatusCode::NOT_FOUND)]
-            NotFound(NotFoundBody),
-            /// Why the request failed
-            #[status(http::StatusCode::NOT_ACCEPTABLE)]
-            NotAcceptable(NotAcceptableBody),
-            /// Why the request failed
-            #[status(http::StatusCode::PAYLOAD_TOO_LARGE)]
-            PayloadTooLarge(PayloadTooLargeBody),
-            /// Every service failed, or some did; the logs of the call
-            #[status(http::StatusCode::FAILED_DEPENDENCY)]
-            FailedDependency(FailedDependencyBody),
-            /// The JSON or text body is larger than `APPRISE_UPLOAD_MAX_MEMORY_SIZE` (files do not count)
-            #[status(http::StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE)]
-            RequestHeaderFieldsTooLarge(RequestHeaderFieldsTooLargeBody),
-            /// Why the request failed
-            #[status(http::StatusCode::INTERNAL_SERVER_ERROR)]
-            InternalServerError(InternalServerErrorBody),
-            /// Too many requests in progress, or too many live streams
-            #[status(http::StatusCode::SERVICE_UNAVAILABLE)]
-            ServiceUnavailable { body: ServiceUnavailableBody, retry_after: i64 },
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        NotAcceptable(NotAcceptableBody),
+        /// Why the request failed
+        PayloadTooLarge(PayloadTooLargeBody),
+        /// Every service failed, or some did; the logs of the call
+        FailedDependency(FailedDependencyBody),
+        /// The JSON or text body is larger than `APPRISE_UPLOAD_MAX_MEMORY_SIZE` (files do not count)
+        RequestHeaderFieldsTooLarge(RequestHeaderFieldsTooLargeBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+        /// Too many requests in progress, or too many live streams
+        ServiceUnavailable { body: ServiceUnavailableBody, retry_after: i64 },
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::NotAcceptable(..) => f.write_str("status 406 (NotAcceptable)"),
+                Self::PayloadTooLarge(..) => f.write_str("status 413 (PayloadTooLarge)"),
+                Self::FailedDependency(..) => {
+                    f.write_str("status 424 (FailedDependency)")
+                }
+                Self::RequestHeaderFieldsTooLarge(..) => {
+                    f.write_str("status 431 (RequestHeaderFieldsTooLarge)")
+                }
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
+                }
+                Self::ServiceUnavailable { .. } => {
+                    f.write_str("status 503 (ServiceUnavailable)")
+                }
+            }
         }
-        impl Response {
-            pub(crate) fn into_result(self) -> Result<Success, ErrorResponse> {
-                match self {
-                    Self::Ok { body, cache_control, x_accel_buffering } => {
-                        Ok(Success {
-                            body,
-                            cache_control,
-                            x_accel_buffering,
-                        })
-                    }
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::BadRequest(..) => http::StatusCode::BAD_REQUEST,
+                Self::Unauthorized { .. } => http::StatusCode::UNAUTHORIZED,
+                Self::Forbidden(..) => http::StatusCode::FORBIDDEN,
+                Self::NotFound(..) => http::StatusCode::NOT_FOUND,
+                Self::NotAcceptable(..) => http::StatusCode::NOT_ACCEPTABLE,
+                Self::PayloadTooLarge(..) => http::StatusCode::PAYLOAD_TOO_LARGE,
+                Self::FailedDependency(..) => http::StatusCode::FAILED_DEPENDENCY,
+                Self::RequestHeaderFieldsTooLarge(..) => {
+                    http::StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE
+                }
+                Self::InternalServerError(..) => http::StatusCode::INTERNAL_SERVER_ERROR,
+                Self::ServiceUnavailable { .. } => http::StatusCode::SERVICE_UNAVAILABLE,
+            }
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
+            }
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<Success, ErrorResponse> {
+            match self {
+                Self::Ok { body, cache_control, x_accel_buffering } => {
+                    Ok(Success {
+                        body,
+                        cache_control,
+                        x_accel_buffering,
+                    })
+                }
+                Self::BadRequest(body) => Err(ErrorResponse::BadRequest(body)),
+                Self::Unauthorized { body, www_authenticate } => {
+                    Err(ErrorResponse::Unauthorized {
+                        body,
+                        www_authenticate,
+                    })
+                }
+                Self::Forbidden(body) => Err(ErrorResponse::Forbidden(body)),
+                Self::NotFound(body) => Err(ErrorResponse::NotFound(body)),
+                Self::NotAcceptable(body) => Err(ErrorResponse::NotAcceptable(body)),
+                Self::PayloadTooLarge(body) => Err(ErrorResponse::PayloadTooLarge(body)),
+                Self::FailedDependency(body) => {
+                    Err(ErrorResponse::FailedDependency(body))
+                }
+                Self::RequestHeaderFieldsTooLarge(body) => {
+                    Err(ErrorResponse::RequestHeaderFieldsTooLarge(body))
+                }
+                Self::InternalServerError(body) => {
+                    Err(ErrorResponse::InternalServerError(body))
+                }
+                Self::ServiceUnavailable { body, retry_after } => {
+                    Err(ErrorResponse::ServiceUnavailable {
+                        body,
+                        retry_after,
+                    })
                 }
             }
-            #[must_use]
-            pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
-                Self::BadRequest(body)
+        }
+        #[must_use]
+        pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
+            Self::BadRequest(body)
+        }
+        #[must_use]
+        pub(crate) const fn unauthorized(
+            body: UnauthorizedBody,
+            www_authenticate: String,
+        ) -> Self {
+            Self::Unauthorized {
+                body,
+                www_authenticate,
             }
-            #[must_use]
-            pub(crate) const fn unauthorized(
-                body: UnauthorizedBody,
-                www_authenticate: String,
-            ) -> Self {
-                Self::Unauthorized {
-                    body,
-                    www_authenticate,
-                }
-            }
-            #[must_use]
-            pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
-                Self::Forbidden(body)
-            }
-            #[must_use]
-            pub(crate) const fn not_found(body: NotFoundBody) -> Self {
-                Self::NotFound(body)
-            }
-            #[must_use]
-            pub(crate) const fn not_acceptable(body: NotAcceptableBody) -> Self {
-                Self::NotAcceptable(body)
-            }
-            #[must_use]
-            pub(crate) const fn payload_too_large(body: PayloadTooLargeBody) -> Self {
-                Self::PayloadTooLarge(body)
-            }
-            #[must_use]
-            pub(crate) const fn failed_dependency(body: FailedDependencyBody) -> Self {
-                Self::FailedDependency(body)
-            }
-            #[must_use]
-            pub(crate) const fn request_header_fields_too_large(
-                body: RequestHeaderFieldsTooLargeBody,
-            ) -> Self {
-                Self::RequestHeaderFieldsTooLarge(body)
-            }
-            #[must_use]
-            pub(crate) const fn internal_server_error(body: InternalServerErrorBody) -> Self {
-                Self::InternalServerError(body)
-            }
-            #[must_use]
-            pub(crate) const fn service_unavailable(
-                body: ServiceUnavailableBody,
-                retry_after: i64,
-            ) -> Self {
-                Self::ServiceUnavailable {
-                    body,
-                    retry_after,
-                }
+        }
+        #[must_use]
+        pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
+            Self::Forbidden(body)
+        }
+        #[must_use]
+        pub(crate) const fn not_found(body: NotFoundBody) -> Self {
+            Self::NotFound(body)
+        }
+        #[must_use]
+        pub(crate) const fn not_acceptable(body: NotAcceptableBody) -> Self {
+            Self::NotAcceptable(body)
+        }
+        #[must_use]
+        pub(crate) const fn payload_too_large(body: PayloadTooLargeBody) -> Self {
+            Self::PayloadTooLarge(body)
+        }
+        #[must_use]
+        pub(crate) const fn failed_dependency(body: FailedDependencyBody) -> Self {
+            Self::FailedDependency(body)
+        }
+        #[must_use]
+        pub(crate) const fn request_header_fields_too_large(
+            body: RequestHeaderFieldsTooLargeBody,
+        ) -> Self {
+            Self::RequestHeaderFieldsTooLarge(body)
+        }
+        #[must_use]
+        pub(crate) const fn internal_server_error(
+            body: InternalServerErrorBody,
+        ) -> Self {
+            Self::InternalServerError(body)
+        }
+        #[must_use]
+        pub(crate) const fn service_unavailable(
+            body: ServiceUnavailableBody,
+            retry_after: i64,
+        ) -> Self {
+            Self::ServiceUnavailable {
+                body,
+                retry_after,
             }
         }
     }
@@ -2102,7 +2483,7 @@ pub(crate) mod notify {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         Params,
         Security<A>,
         super::Operation,
@@ -2118,20 +2499,13 @@ pub(crate) mod notify {
             _ => None,
         }
     }
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput {
-                request: req,
-                captures,
-                query,
-                body,
-                media,
-                ..
-            } = incoming;
-            __private::check_media(
-                __private::Message::content_type(req),
+            let DecoderInput { request: req, captures, query, body, media, .. } = incoming;
+            check_media(
+                Message::content_type(req),
                 &[
                     "application/json",
                     "application/x-www-form-urlencoded",
@@ -2142,141 +2516,112 @@ pub(crate) mod notify {
                 ],
             )?;
             Ok(Self {
-                key: __private::path_param(
-                    captures,
-                    0,
-                    __private::Style::Simple,
-                    "/path/key",
-                )?,
-                x_apprise_config_id: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Config-ID")
-                        .map(__private::trimmed_header),
+                key: path_param(captures, 0, Style::Simple, "/path/key")?,
+                x_apprise_config_id: from_text(
+                    joined_header(req.headers(), "X-Apprise-Config-ID")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
-                x_apprise_title: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Title")
-                        .map(__private::trimmed_header),
+                x_apprise_title: from_text(
+                    joined_header(req.headers(), "X-Apprise-Title").map(trimmed_header),
                     "/header/X-Apprise-Title",
                 )?,
-                x_apprise_type: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Type")
-                        .map(__private::trimmed_header),
+                x_apprise_type: from_text(
+                    joined_header(req.headers(), "X-Apprise-Type").map(trimmed_header),
                     "/header/X-Apprise-Type",
                 )?,
-                x_apprise_tag: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Tag")
-                        .map(__private::trimmed_header),
+                x_apprise_tag: from_text(
+                    joined_header(req.headers(), "X-Apprise-Tag").map(trimmed_header),
                     "/header/X-Apprise-Tag",
                 )?,
-                x_apprise_template: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Template")
-                        .map(__private::trimmed_header),
+                x_apprise_template: from_text(
+                    joined_header(req.headers(), "X-Apprise-Template")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Template",
                 )?,
-                x_apprise_log_level: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Log-Level")
-                        .map(__private::trimmed_header),
+                x_apprise_log_level: from_text(
+                    joined_header(req.headers(), "X-Apprise-Log-Level")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Log-Level",
                 )?,
-                x_apprise_recursion_count: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Recursion-Count")
-                        .map(__private::trimmed_header),
+                x_apprise_recursion_count: from_text(
+                    joined_header(req.headers(), "X-Apprise-Recursion-Count")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Recursion-Count",
                 )?,
-                x_apprise_id: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-ID")
-                        .map(__private::trimmed_header),
+                x_apprise_id: from_text(
+                    joined_header(req.headers(), "X-Apprise-ID").map(trimmed_header),
                     "/header/X-Apprise-ID",
                 )?,
-                query: __private::from_param(
-                    __private::without_keys(
-                        __private::decode_query(
+                query: from_param(
+                    without_keys(
+                        decode_query(
                             query,
                             "query",
                             "/query/query",
-                            __private::Style::Form,
-                            __private::Shape::Object,
-                            true,
+                            Style::Form,
+                            Shape::Object,
+                            Explode(true),
                         )?,
                         &[],
                     ),
                     "/query/query",
                 )?,
                 body: if body.is_empty()
-                    && __private::Message::header(req, "content-type").is_none()
+                    && Message::header(req, "content-type").is_none()
                 {
                     None
                 } else {
                     Some(
-                        if __private::media_matches(
-                            __private::Message::content_type(req),
-                            "application/json",
-                        ) {
-                            Body::Json(Box::new(__private::json_decode(None, &body)?))
-                        } else if __private::media_matches(
-                            __private::Message::content_type(req),
+                        if media_matches(
+                            Message::content_type(req),
                             "application/x-www-form-urlencoded",
                         ) {
                             Body::XWwwFormUrlencoded(
-                                __private::form_decode_styled(
-                                    None,
+                                form_decode_styled(
+                                    Incoming,
                                     &body,
                                     &[
                                         (
                                             "template",
-                                            __private::Style::DeepObject,
-                                            __private::Shape::Object,
-                                            true,
+                                            Style::DeepObject,
+                                            Shape::Object,
+                                            Explode(true),
                                         ),
-                                        (
-                                            "attach",
-                                            __private::Style::Form,
-                                            __private::Shape::Array,
-                                            true,
-                                        ),
-                                        (
-                                            "attachment",
-                                            __private::Style::Form,
-                                            __private::Shape::Array,
-                                            true,
-                                        ),
-                                        (
-                                            "attachments",
-                                            __private::Style::Form,
-                                            __private::Shape::Array,
-                                            true,
-                                        ),
+                                        ("attach", Style::Form, Shape::Array, Explode(true)),
+                                        ("attachment", Style::Form, Shape::Array, Explode(true)),
+                                        ("attachments", Style::Form, Shape::Array, Explode(true)),
                                     ],
                                 )?,
                             )
-                        } else if __private::media_matches(
-                            __private::Message::content_type(req),
+                        } else if media_matches(
+                            Message::content_type(req),
                             "multipart/form-data",
                         ) {
                             Body::FormData(
-                                __private::multipart_decode(
-                                    None,
-                                    __private::Message::content_type(req),
+                                multipart_decode(
+                                    Incoming,
+                                    Message::content_type(req),
                                     body,
                                 )?,
                             )
-                        } else if __private::media_matches(
-                            __private::Message::content_type(req),
+                        } else if media_matches(
+                            Message::content_type(req),
                             "text/plain",
                         ) {
-                            Body::Plain(__private::text_decode(None, &body)?)
-                        } else if __private::media_matches(
-                            __private::Message::content_type(req),
+                            Body::Plain(text_decode(Incoming, &body)?)
+                        } else if media_matches(
+                            Message::content_type(req),
                             "text/html",
                         ) {
-                            Body::Html(__private::text_decode(None, &body)?)
-                        } else if __private::media_matches(
-                            __private::Message::content_type(req),
+                            Body::Html(text_decode(Incoming, &body)?)
+                        } else if media_matches(
+                            Message::content_type(req),
                             "text/markdown",
                         ) {
-                            Body::Markdown(__private::text_decode(None, &body)?)
+                            Body::Markdown(text_decode(Incoming, &body)?)
                         } else {
-                            Body::Json(Box::new(__private::json_decode(None, &body)?))
+                            Body::Json(Box::new(json_decode(Incoming, &body)?))
                         },
                     )
                 },
@@ -2284,7 +2629,7 @@ pub(crate) mod notify {
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -2292,47 +2637,43 @@ pub(crate) mod notify {
             Ok(
                 match self {
                     Self::Ok { body, cache_control, x_accel_buffering } => {
-                        let mut r = __private::new_response(http::StatusCode::OK);
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::OK);
+                        if let Some(h) = encode_header(
                             &cache_control,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(&mut r, "Cache-Control", h)?;
+                            Message::set_header(&mut r, "Cache-Control", h)?;
                         }
-                        if let Some(h) = __private::encode_header(
+                        if let Some(h) = encode_header(
                             &x_accel_buffering,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "X-Accel-Buffering",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "X-Accel-Buffering", h)?;
                         }
                         match body {
                             OkBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             OkBody::Html(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/html",
                                     String::into_bytes(b),
                                 );
                             }
                             OkBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                             OkBody::EventStream(b) => {
-                                __private::set_items(
+                                set_items(
                                     &mut r,
                                     "text/event-stream",
                                     b,
@@ -2343,239 +2684,223 @@ pub(crate) mod notify {
                         r
                     }
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Forbidden(body) => {
-                        let mut r = __private::new_response(http::StatusCode::FORBIDDEN);
+                        let mut r = new_response(http::StatusCode::FORBIDDEN);
                         match body {
                             ForbiddenBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ForbiddenBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::NotFound(body) => {
-                        let mut r = __private::new_response(http::StatusCode::NOT_FOUND);
+                        let mut r = new_response(http::StatusCode::NOT_FOUND);
                         match body {
                             NotFoundBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             NotFoundBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::NotAcceptable(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::NOT_ACCEPTABLE,
-                        );
+                        let mut r = new_response(http::StatusCode::NOT_ACCEPTABLE);
                         match body {
                             NotAcceptableBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             NotAcceptableBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::PayloadTooLarge(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::PAYLOAD_TOO_LARGE,
-                        );
+                        let mut r = new_response(http::StatusCode::PAYLOAD_TOO_LARGE);
                         match body {
                             PayloadTooLargeBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             PayloadTooLargeBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::FailedDependency(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::FAILED_DEPENDENCY,
-                        );
+                        let mut r = new_response(http::StatusCode::FAILED_DEPENDENCY);
                         match body {
                             FailedDependencyBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             FailedDependencyBody::Html(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/html",
                                     String::into_bytes(b),
                                 );
                             }
                             FailedDependencyBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::RequestHeaderFieldsTooLarge(body) => {
-                        let mut r = __private::new_response(
+                        let mut r = new_response(
                             http::StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE,
                         );
                         match body {
                             RequestHeaderFieldsTooLargeBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             RequestHeaderFieldsTooLargeBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::InternalServerError(body) => {
-                        let mut r = __private::new_response(
+                        let mut r = new_response(
                             http::StatusCode::INTERNAL_SERVER_ERROR,
                         );
                         match body {
                             InternalServerErrorBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             InternalServerErrorBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::ServiceUnavailable { body, retry_after } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::SERVICE_UNAVAILABLE,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::SERVICE_UNAVAILABLE);
+                        if let Some(h) = encode_header(
                             &retry_after,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(&mut r, "Retry-After", h)?;
+                            Message::set_header(&mut r, "Retry-After", h)?;
                         }
                         match body {
                             ServiceUnavailableBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ServiceUnavailableBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -2588,7 +2913,10 @@ pub(crate) mod notify {
 }
 /// The stored Config IDs (simple storage mode, administrator)
 pub(crate) mod list_configs {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, Message, Serialization,
+        encode_header, json_encode_unchecked, new_response,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "list_configs";
@@ -2620,46 +2948,88 @@ pub(crate) mod list_configs {
             }
         }
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// One Config ID per line, or their logins as JSON
-            #[status(http::StatusCode::OK)]
-            Ok(OkBody),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// One Config ID per line, or their logins as JSON
+        Ok(OkBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(..) => f.write_str("status 200 (Ok)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+            }
         }
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum ErrorResponse {
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
-            /// Why the request failed
-            #[status(http::StatusCode::FORBIDDEN)]
-            Forbidden(ForbiddenBody),
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+            }
         }
-        impl Response {
-            pub(crate) fn into_result(self) -> Result<OkBody, ErrorResponse> {
-                match self {
-                    Self::Ok(body) => Ok(body),
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::Unauthorized { .. } => http::StatusCode::UNAUTHORIZED,
+                Self::Forbidden(..) => http::StatusCode::FORBIDDEN,
+            }
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
+            }
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<OkBody, ErrorResponse> {
+            match self {
+                Self::Ok(body) => Ok(body),
+                Self::Unauthorized { body, www_authenticate } => {
+                    Err(ErrorResponse::Unauthorized {
+                        body,
+                        www_authenticate,
+                    })
                 }
+                Self::Forbidden(body) => Err(ErrorResponse::Forbidden(body)),
             }
-            #[must_use]
-            pub(crate) const fn ok(body: OkBody) -> Self {
-                Self::Ok(body)
+        }
+        #[must_use]
+        pub(crate) const fn ok(body: OkBody) -> Self {
+            Self::Ok(body)
+        }
+        #[must_use]
+        pub(crate) const fn unauthorized(
+            body: UnauthorizedBody,
+            www_authenticate: String,
+        ) -> Self {
+            Self::Unauthorized {
+                body,
+                www_authenticate,
             }
-            #[must_use]
-            pub(crate) const fn unauthorized(
-                body: UnauthorizedBody,
-                www_authenticate: String,
-            ) -> Self {
-                Self::Unauthorized {
-                    body,
-                    www_authenticate,
-                }
-            }
-            #[must_use]
-            pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
-                Self::Forbidden(body)
-            }
+        }
+        #[must_use]
+        pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
+            Self::Forbidden(body)
         }
     }
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2691,7 +3061,7 @@ pub(crate) mod list_configs {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         Params,
         Security<A>,
         super::Operation,
@@ -2707,17 +3077,17 @@ pub(crate) mod list_configs {
             _ => None,
         }
     }
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { media, .. } = incoming;
+            let DecoderInput { media, .. } = incoming;
             Ok(Self {
                 media: Media::from_index(media),
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -2725,72 +3095,66 @@ pub(crate) mod list_configs {
             Ok(
                 match self {
                     Self::Ok(body) => {
-                        let mut r = __private::new_response(http::StatusCode::OK);
+                        let mut r = new_response(http::StatusCode::OK);
                         match body {
                             OkBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             OkBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Forbidden(body) => {
-                        let mut r = __private::new_response(http::StatusCode::FORBIDDEN);
+                        let mut r = new_response(http::StatusCode::FORBIDDEN);
                         match body {
                             ForbiddenBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ForbiddenBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -2803,22 +3167,30 @@ pub(crate) mod list_configs {
 }
 /// The current Config ID, which an API call never has
 pub(crate) mod config_current {
-    use ::honig::__private;
+    use ::honig::__private::{
+        EncodeResponse, Message, Serialization, encode_header, json_encode_unchecked,
+        new_response,
+    };
     use ::honig::http;
     pub(crate) const NAME: &str = "config_current";
     pub(crate) const METHOD: &str = "GET";
     pub(crate) const PATH: &str = "/cfg/@";
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+            }
         }
     }
+    impl std::error::Error for Response {}
     impl Response {
         #[must_use]
         pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
@@ -2859,7 +3231,7 @@ pub(crate) mod config_current {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         (),
         Security<A>,
         super::Operation,
@@ -2875,7 +3247,7 @@ pub(crate) mod config_current {
             _ => None,
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -2883,54 +3255,46 @@ pub(crate) mod config_current {
             Ok(
                 match self {
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -2943,22 +3307,30 @@ pub(crate) mod config_current {
 }
 /// The current Config ID, which an API call never has
 pub(crate) mod config_current_post {
-    use ::honig::__private;
+    use ::honig::__private::{
+        EncodeResponse, Message, Serialization, encode_header, json_encode_unchecked,
+        new_response,
+    };
     use ::honig::http;
     pub(crate) const NAME: &str = "config_current_post";
     pub(crate) const METHOD: &str = "POST";
     pub(crate) const PATH: &str = "/cfg/@";
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+            }
         }
     }
+    impl std::error::Error for Response {}
     impl Response {
         #[must_use]
         pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
@@ -2999,7 +3371,7 @@ pub(crate) mod config_current_post {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         (),
         Security<A>,
         super::Operation,
@@ -3015,7 +3387,7 @@ pub(crate) mod config_current_post {
             _ => None,
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -3023,54 +3395,46 @@ pub(crate) mod config_current_post {
             Ok(
                 match self {
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -3083,7 +3447,11 @@ pub(crate) mod config_current_post {
 }
 /// The stored configuration (as `/get/{key}`)
 pub(crate) mod config_alias {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, Message, Serialization, Style,
+        check_media, encode_header, from_text, joined_header, json_encode_unchecked,
+        new_response, path_param, trimmed_header,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "config_alias";
@@ -3124,70 +3492,135 @@ pub(crate) mod config_alias {
             }
         }
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// The configuration
-            #[status(http::StatusCode::OK)]
-            Ok(OkBody),
-            /// Nothing is stored under this Config ID
-            #[status(http::StatusCode::NO_CONTENT)]
-            NoContent,
-        }
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum ErrorResponse {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
-            /// Why the request failed
-            #[status(http::StatusCode::FORBIDDEN)]
-            Forbidden(ForbiddenBody),
-            /// Why the request failed
-            #[status(http::StatusCode::NOT_FOUND)]
-            NotFound(NotFoundBody),
-            /// Why the request failed
-            #[status(http::StatusCode::INTERNAL_SERVER_ERROR)]
-            InternalServerError(InternalServerErrorBody),
-        }
-        impl Response {
-            pub(crate) fn into_result(self) -> Result<Self, ErrorResponse> {
-                match self {
-                    success @ (Self::Ok(..) | Self::NoContent) => Ok(success),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// The configuration
+        Ok(OkBody),
+        /// Nothing is stored under this Config ID
+        NoContent,
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(..) => f.write_str("status 200 (Ok)"),
+                Self::NoContent => f.write_str("status 204 (NoContent)"),
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
                 }
             }
-            #[must_use]
-            pub(crate) const fn ok(body: OkBody) -> Self {
-                Self::Ok(body)
-            }
-            #[must_use]
-            pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
-                Self::BadRequest(body)
-            }
-            #[must_use]
-            pub(crate) const fn unauthorized(
-                body: UnauthorizedBody,
-                www_authenticate: String,
-            ) -> Self {
-                Self::Unauthorized {
-                    body,
-                    www_authenticate,
+        }
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
                 }
             }
-            #[must_use]
-            pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
-                Self::Forbidden(body)
+        }
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::BadRequest(..) => http::StatusCode::BAD_REQUEST,
+                Self::Unauthorized { .. } => http::StatusCode::UNAUTHORIZED,
+                Self::Forbidden(..) => http::StatusCode::FORBIDDEN,
+                Self::NotFound(..) => http::StatusCode::NOT_FOUND,
+                Self::InternalServerError(..) => http::StatusCode::INTERNAL_SERVER_ERROR,
             }
-            #[must_use]
-            pub(crate) const fn not_found(body: NotFoundBody) -> Self {
-                Self::NotFound(body)
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
             }
-            #[must_use]
-            pub(crate) const fn internal_server_error(body: InternalServerErrorBody) -> Self {
-                Self::InternalServerError(body)
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<Self, ErrorResponse> {
+            match self {
+                success @ (Self::Ok(..) | Self::NoContent) => Ok(success),
+                Self::BadRequest(body) => Err(ErrorResponse::BadRequest(body)),
+                Self::Unauthorized { body, www_authenticate } => {
+                    Err(ErrorResponse::Unauthorized {
+                        body,
+                        www_authenticate,
+                    })
+                }
+                Self::Forbidden(body) => Err(ErrorResponse::Forbidden(body)),
+                Self::NotFound(body) => Err(ErrorResponse::NotFound(body)),
+                Self::InternalServerError(body) => {
+                    Err(ErrorResponse::InternalServerError(body))
+                }
             }
+        }
+        #[must_use]
+        pub(crate) const fn ok(body: OkBody) -> Self {
+            Self::Ok(body)
+        }
+        #[must_use]
+        pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
+            Self::BadRequest(body)
+        }
+        #[must_use]
+        pub(crate) const fn unauthorized(
+            body: UnauthorizedBody,
+            www_authenticate: String,
+        ) -> Self {
+            Self::Unauthorized {
+                body,
+                www_authenticate,
+            }
+        }
+        #[must_use]
+        pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
+            Self::Forbidden(body)
+        }
+        #[must_use]
+        pub(crate) const fn not_found(body: NotFoundBody) -> Self {
+            Self::NotFound(body)
+        }
+        #[must_use]
+        pub(crate) const fn internal_server_error(
+            body: InternalServerErrorBody,
+        ) -> Self {
+            Self::InternalServerError(body)
         }
     }
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3223,7 +3656,7 @@ pub(crate) mod config_alias {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         Params,
         Security<A>,
         super::Operation,
@@ -3239,46 +3672,34 @@ pub(crate) mod config_alias {
             _ => None,
         }
     }
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput {
-                request: req,
-                captures,
-                body,
-                stream,
-                media,
-                ..
-            } = incoming;
-            __private::check_media(__private::Message::content_type(req), &["*/*"])?;
+            let DecoderInput { request: req, captures, body, stream, media, .. } = incoming;
+            check_media(Message::content_type(req), &["*/*"])?;
             Ok(Self {
-                key: __private::path_param(
-                    captures,
-                    0,
-                    __private::Style::Simple,
-                    "/path/key",
-                )?,
-                x_apprise_config_id: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Config-ID")
-                        .map(__private::trimmed_header),
+                key: path_param(captures, 0, Style::Simple, "/path/key")?,
+                x_apprise_config_id: from_text(
+                    joined_header(req.headers(), "X-Apprise-Config-ID")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
                 body: if body.is_empty() && !stream.is_some()
-                    && __private::Message::header(req, "content-type").is_none()
+                    && Message::header(req, "content-type").is_none()
                 {
                     None
                 } else {
                     Some(
                         ::honig::Blob::from_request(body, &stream)
-                            .with_content_type(__private::Message::content_type(req)),
+                            .with_content_type(Message::content_type(req)),
                     )
                 },
                 media: Media::from_index(media),
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -3286,146 +3707,136 @@ pub(crate) mod config_alias {
             Ok(
                 match self {
                     Self::Ok(body) => {
-                        let mut r = __private::new_response(http::StatusCode::OK);
+                        let mut r = new_response(http::StatusCode::OK);
                         match body {
                             OkBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             OkBody::Yaml(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/yaml",
                                     String::into_bytes(b),
                                 );
                             }
                             OkBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
-                    Self::NoContent => {
-                        __private::new_response(http::StatusCode::NO_CONTENT)
-                    }
+                    Self::NoContent => new_response(http::StatusCode::NO_CONTENT),
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Forbidden(body) => {
-                        let mut r = __private::new_response(http::StatusCode::FORBIDDEN);
+                        let mut r = new_response(http::StatusCode::FORBIDDEN);
                         match body {
                             ForbiddenBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ForbiddenBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::NotFound(body) => {
-                        let mut r = __private::new_response(http::StatusCode::NOT_FOUND);
+                        let mut r = new_response(http::StatusCode::NOT_FOUND);
                         match body {
                             NotFoundBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             NotFoundBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::InternalServerError(body) => {
-                        let mut r = __private::new_response(
+                        let mut r = new_response(
                             http::StatusCode::INTERNAL_SERVER_ERROR,
                         );
                         match body {
                             InternalServerErrorBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             InternalServerErrorBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -3438,7 +3849,11 @@ pub(crate) mod config_alias {
 }
 /// The configuration stored under `X-Apprise-Config-ID`
 pub(crate) mod get_config_by_header {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, Message, Serialization, check_media,
+        encode_header, from_text, joined_header, json_encode_unchecked, new_response,
+        trimmed_header,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "get_config_by_header";
@@ -3477,70 +3892,135 @@ pub(crate) mod get_config_by_header {
             }
         }
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// The configuration
-            #[status(http::StatusCode::OK)]
-            Ok(OkBody),
-            /// Nothing is stored under this Config ID
-            #[status(http::StatusCode::NO_CONTENT)]
-            NoContent,
-        }
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum ErrorResponse {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
-            /// Why the request failed
-            #[status(http::StatusCode::FORBIDDEN)]
-            Forbidden(ForbiddenBody),
-            /// Why the request failed
-            #[status(http::StatusCode::NOT_FOUND)]
-            NotFound(NotFoundBody),
-            /// Why the request failed
-            #[status(http::StatusCode::INTERNAL_SERVER_ERROR)]
-            InternalServerError(InternalServerErrorBody),
-        }
-        impl Response {
-            pub(crate) fn into_result(self) -> Result<Self, ErrorResponse> {
-                match self {
-                    success @ (Self::Ok(..) | Self::NoContent) => Ok(success),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// The configuration
+        Ok(OkBody),
+        /// Nothing is stored under this Config ID
+        NoContent,
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(..) => f.write_str("status 200 (Ok)"),
+                Self::NoContent => f.write_str("status 204 (NoContent)"),
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
                 }
             }
-            #[must_use]
-            pub(crate) const fn ok(body: OkBody) -> Self {
-                Self::Ok(body)
-            }
-            #[must_use]
-            pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
-                Self::BadRequest(body)
-            }
-            #[must_use]
-            pub(crate) const fn unauthorized(
-                body: UnauthorizedBody,
-                www_authenticate: String,
-            ) -> Self {
-                Self::Unauthorized {
-                    body,
-                    www_authenticate,
+        }
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
                 }
             }
-            #[must_use]
-            pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
-                Self::Forbidden(body)
+        }
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::BadRequest(..) => http::StatusCode::BAD_REQUEST,
+                Self::Unauthorized { .. } => http::StatusCode::UNAUTHORIZED,
+                Self::Forbidden(..) => http::StatusCode::FORBIDDEN,
+                Self::NotFound(..) => http::StatusCode::NOT_FOUND,
+                Self::InternalServerError(..) => http::StatusCode::INTERNAL_SERVER_ERROR,
             }
-            #[must_use]
-            pub(crate) const fn not_found(body: NotFoundBody) -> Self {
-                Self::NotFound(body)
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
             }
-            #[must_use]
-            pub(crate) const fn internal_server_error(body: InternalServerErrorBody) -> Self {
-                Self::InternalServerError(body)
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<Self, ErrorResponse> {
+            match self {
+                success @ (Self::Ok(..) | Self::NoContent) => Ok(success),
+                Self::BadRequest(body) => Err(ErrorResponse::BadRequest(body)),
+                Self::Unauthorized { body, www_authenticate } => {
+                    Err(ErrorResponse::Unauthorized {
+                        body,
+                        www_authenticate,
+                    })
+                }
+                Self::Forbidden(body) => Err(ErrorResponse::Forbidden(body)),
+                Self::NotFound(body) => Err(ErrorResponse::NotFound(body)),
+                Self::InternalServerError(body) => {
+                    Err(ErrorResponse::InternalServerError(body))
+                }
             }
+        }
+        #[must_use]
+        pub(crate) const fn ok(body: OkBody) -> Self {
+            Self::Ok(body)
+        }
+        #[must_use]
+        pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
+            Self::BadRequest(body)
+        }
+        #[must_use]
+        pub(crate) const fn unauthorized(
+            body: UnauthorizedBody,
+            www_authenticate: String,
+        ) -> Self {
+            Self::Unauthorized {
+                body,
+                www_authenticate,
+            }
+        }
+        #[must_use]
+        pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
+            Self::Forbidden(body)
+        }
+        #[must_use]
+        pub(crate) const fn not_found(body: NotFoundBody) -> Self {
+            Self::NotFound(body)
+        }
+        #[must_use]
+        pub(crate) const fn internal_server_error(
+            body: InternalServerErrorBody,
+        ) -> Self {
+            Self::InternalServerError(body)
         }
     }
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3576,7 +4056,7 @@ pub(crate) mod get_config_by_header {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         Params,
         Security<A>,
         super::Operation,
@@ -3592,33 +4072,33 @@ pub(crate) mod get_config_by_header {
             _ => None,
         }
     }
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { request: req, body, stream, media, .. } = incoming;
-            __private::check_media(__private::Message::content_type(req), &["*/*"])?;
+            let DecoderInput { request: req, body, stream, media, .. } = incoming;
+            check_media(Message::content_type(req), &["*/*"])?;
             Ok(Self {
-                x_apprise_config_id: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Config-ID")
-                        .map(__private::trimmed_header),
+                x_apprise_config_id: from_text(
+                    joined_header(req.headers(), "X-Apprise-Config-ID")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
                 body: if body.is_empty() && !stream.is_some()
-                    && __private::Message::header(req, "content-type").is_none()
+                    && Message::header(req, "content-type").is_none()
                 {
                     None
                 } else {
                     Some(
                         ::honig::Blob::from_request(body, &stream)
-                            .with_content_type(__private::Message::content_type(req)),
+                            .with_content_type(Message::content_type(req)),
                     )
                 },
                 media: Media::from_index(media),
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -3626,146 +4106,136 @@ pub(crate) mod get_config_by_header {
             Ok(
                 match self {
                     Self::Ok(body) => {
-                        let mut r = __private::new_response(http::StatusCode::OK);
+                        let mut r = new_response(http::StatusCode::OK);
                         match body {
                             OkBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             OkBody::Yaml(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/yaml",
                                     String::into_bytes(b),
                                 );
                             }
                             OkBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
-                    Self::NoContent => {
-                        __private::new_response(http::StatusCode::NO_CONTENT)
-                    }
+                    Self::NoContent => new_response(http::StatusCode::NO_CONTENT),
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Forbidden(body) => {
-                        let mut r = __private::new_response(http::StatusCode::FORBIDDEN);
+                        let mut r = new_response(http::StatusCode::FORBIDDEN);
                         match body {
                             ForbiddenBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ForbiddenBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::NotFound(body) => {
-                        let mut r = __private::new_response(http::StatusCode::NOT_FOUND);
+                        let mut r = new_response(http::StatusCode::NOT_FOUND);
                         match body {
                             NotFoundBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             NotFoundBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::InternalServerError(body) => {
-                        let mut r = __private::new_response(
+                        let mut r = new_response(
                             http::StatusCode::INTERNAL_SERVER_ERROR,
                         );
                         match body {
                             InternalServerErrorBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             InternalServerErrorBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -3778,7 +4248,11 @@ pub(crate) mod get_config_by_header {
 }
 /// The stored configuration
 pub(crate) mod get_config {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, Message, Serialization, Style,
+        check_media, encode_header, from_text, joined_header, json_encode_unchecked,
+        new_response, path_param, trimmed_header,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "get_config";
@@ -3819,70 +4293,135 @@ pub(crate) mod get_config {
             }
         }
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// The configuration
-            #[status(http::StatusCode::OK)]
-            Ok(OkBody),
-            /// Nothing is stored under this Config ID
-            #[status(http::StatusCode::NO_CONTENT)]
-            NoContent,
-        }
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum ErrorResponse {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
-            /// Why the request failed
-            #[status(http::StatusCode::FORBIDDEN)]
-            Forbidden(ForbiddenBody),
-            /// Why the request failed
-            #[status(http::StatusCode::NOT_FOUND)]
-            NotFound(NotFoundBody),
-            /// Why the request failed
-            #[status(http::StatusCode::INTERNAL_SERVER_ERROR)]
-            InternalServerError(InternalServerErrorBody),
-        }
-        impl Response {
-            pub(crate) fn into_result(self) -> Result<Self, ErrorResponse> {
-                match self {
-                    success @ (Self::Ok(..) | Self::NoContent) => Ok(success),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// The configuration
+        Ok(OkBody),
+        /// Nothing is stored under this Config ID
+        NoContent,
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(..) => f.write_str("status 200 (Ok)"),
+                Self::NoContent => f.write_str("status 204 (NoContent)"),
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
                 }
             }
-            #[must_use]
-            pub(crate) const fn ok(body: OkBody) -> Self {
-                Self::Ok(body)
-            }
-            #[must_use]
-            pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
-                Self::BadRequest(body)
-            }
-            #[must_use]
-            pub(crate) const fn unauthorized(
-                body: UnauthorizedBody,
-                www_authenticate: String,
-            ) -> Self {
-                Self::Unauthorized {
-                    body,
-                    www_authenticate,
+        }
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
                 }
             }
-            #[must_use]
-            pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
-                Self::Forbidden(body)
+        }
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::BadRequest(..) => http::StatusCode::BAD_REQUEST,
+                Self::Unauthorized { .. } => http::StatusCode::UNAUTHORIZED,
+                Self::Forbidden(..) => http::StatusCode::FORBIDDEN,
+                Self::NotFound(..) => http::StatusCode::NOT_FOUND,
+                Self::InternalServerError(..) => http::StatusCode::INTERNAL_SERVER_ERROR,
             }
-            #[must_use]
-            pub(crate) const fn not_found(body: NotFoundBody) -> Self {
-                Self::NotFound(body)
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
             }
-            #[must_use]
-            pub(crate) const fn internal_server_error(body: InternalServerErrorBody) -> Self {
-                Self::InternalServerError(body)
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<Self, ErrorResponse> {
+            match self {
+                success @ (Self::Ok(..) | Self::NoContent) => Ok(success),
+                Self::BadRequest(body) => Err(ErrorResponse::BadRequest(body)),
+                Self::Unauthorized { body, www_authenticate } => {
+                    Err(ErrorResponse::Unauthorized {
+                        body,
+                        www_authenticate,
+                    })
+                }
+                Self::Forbidden(body) => Err(ErrorResponse::Forbidden(body)),
+                Self::NotFound(body) => Err(ErrorResponse::NotFound(body)),
+                Self::InternalServerError(body) => {
+                    Err(ErrorResponse::InternalServerError(body))
+                }
             }
+        }
+        #[must_use]
+        pub(crate) const fn ok(body: OkBody) -> Self {
+            Self::Ok(body)
+        }
+        #[must_use]
+        pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
+            Self::BadRequest(body)
+        }
+        #[must_use]
+        pub(crate) const fn unauthorized(
+            body: UnauthorizedBody,
+            www_authenticate: String,
+        ) -> Self {
+            Self::Unauthorized {
+                body,
+                www_authenticate,
+            }
+        }
+        #[must_use]
+        pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
+            Self::Forbidden(body)
+        }
+        #[must_use]
+        pub(crate) const fn not_found(body: NotFoundBody) -> Self {
+            Self::NotFound(body)
+        }
+        #[must_use]
+        pub(crate) const fn internal_server_error(
+            body: InternalServerErrorBody,
+        ) -> Self {
+            Self::InternalServerError(body)
         }
     }
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3918,7 +4457,7 @@ pub(crate) mod get_config {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         Params,
         Security<A>,
         super::Operation,
@@ -3934,46 +4473,34 @@ pub(crate) mod get_config {
             _ => None,
         }
     }
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput {
-                request: req,
-                captures,
-                body,
-                stream,
-                media,
-                ..
-            } = incoming;
-            __private::check_media(__private::Message::content_type(req), &["*/*"])?;
+            let DecoderInput { request: req, captures, body, stream, media, .. } = incoming;
+            check_media(Message::content_type(req), &["*/*"])?;
             Ok(Self {
-                key: __private::path_param(
-                    captures,
-                    0,
-                    __private::Style::Simple,
-                    "/path/key",
-                )?,
-                x_apprise_config_id: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Config-ID")
-                        .map(__private::trimmed_header),
+                key: path_param(captures, 0, Style::Simple, "/path/key")?,
+                x_apprise_config_id: from_text(
+                    joined_header(req.headers(), "X-Apprise-Config-ID")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
                 body: if body.is_empty() && !stream.is_some()
-                    && __private::Message::header(req, "content-type").is_none()
+                    && Message::header(req, "content-type").is_none()
                 {
                     None
                 } else {
                     Some(
                         ::honig::Blob::from_request(body, &stream)
-                            .with_content_type(__private::Message::content_type(req)),
+                            .with_content_type(Message::content_type(req)),
                     )
                 },
                 media: Media::from_index(media),
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -3981,146 +4508,136 @@ pub(crate) mod get_config {
             Ok(
                 match self {
                     Self::Ok(body) => {
-                        let mut r = __private::new_response(http::StatusCode::OK);
+                        let mut r = new_response(http::StatusCode::OK);
                         match body {
                             OkBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             OkBody::Yaml(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/yaml",
                                     String::into_bytes(b),
                                 );
                             }
                             OkBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
-                    Self::NoContent => {
-                        __private::new_response(http::StatusCode::NO_CONTENT)
-                    }
+                    Self::NoContent => new_response(http::StatusCode::NO_CONTENT),
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Forbidden(body) => {
-                        let mut r = __private::new_response(http::StatusCode::FORBIDDEN);
+                        let mut r = new_response(http::StatusCode::FORBIDDEN);
                         match body {
                             ForbiddenBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ForbiddenBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::NotFound(body) => {
-                        let mut r = __private::new_response(http::StatusCode::NOT_FOUND);
+                        let mut r = new_response(http::StatusCode::NOT_FOUND);
                         match body {
                             NotFoundBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             NotFoundBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::InternalServerError(body) => {
-                        let mut r = __private::new_response(
+                        let mut r = new_response(
                             http::StatusCode::INTERNAL_SERVER_ERROR,
                         );
                         match body {
                             InternalServerErrorBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             InternalServerErrorBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -4133,7 +4650,12 @@ pub(crate) mod get_config {
 }
 /// Store a configuration under `X-Apprise-Config-ID`
 pub(crate) mod add_config_by_header {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, Incoming, Message, Serialization,
+        check_media, encode_header, form_decode, from_text, joined_header, json_decode,
+        json_encode_unchecked, media_matches, multipart_decode, new_response,
+        trimmed_header,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "add_config_by_header";
@@ -4181,83 +4703,148 @@ pub(crate) mod add_config_by_header {
         pub(crate) x_apprise_config_m_time: Option<String>,
         pub(crate) x_apprise_timezone: Option<String>,
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// Saved
-            #[status(http::StatusCode::OK)]
-            Ok {
-                body: OkBody,
-                /// When the configuration was first saved (UTC)
-                x_apprise_config_created: Option<String>,
-                /// When it was last saved (UTC)
-                x_apprise_config_m_time: Option<String>,
-                /// The time zone of the two above
-                x_apprise_timezone: Option<String>,
-            },
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// Saved
+        Ok {
+            body: OkBody,
+            /// When the configuration was first saved (UTC)
+            x_apprise_config_created: Option<String>,
+            /// When it was last saved (UTC)
+            x_apprise_config_m_time: Option<String>,
+            /// The time zone of the two above
+            x_apprise_timezone: Option<String>,
+        },
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok { .. } => f.write_str("status 200 (Ok)"),
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
+                }
+            }
         }
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum ErrorResponse {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
-            /// Why the request failed
-            #[status(http::StatusCode::FORBIDDEN)]
-            Forbidden(ForbiddenBody),
-            /// Why the request failed
-            #[status(http::StatusCode::NOT_FOUND)]
-            NotFound(NotFoundBody),
-            /// Why the request failed
-            #[status(http::StatusCode::INTERNAL_SERVER_ERROR)]
-            InternalServerError(InternalServerErrorBody),
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
+                }
+            }
         }
-        impl Response {
-            pub(crate) fn into_result(self) -> Result<Success, ErrorResponse> {
-                match self {
-                    Self::Ok {
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::BadRequest(..) => http::StatusCode::BAD_REQUEST,
+                Self::Unauthorized { .. } => http::StatusCode::UNAUTHORIZED,
+                Self::Forbidden(..) => http::StatusCode::FORBIDDEN,
+                Self::NotFound(..) => http::StatusCode::NOT_FOUND,
+                Self::InternalServerError(..) => http::StatusCode::INTERNAL_SERVER_ERROR,
+            }
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
+            }
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<Success, ErrorResponse> {
+            match self {
+                Self::Ok {
+                    body,
+                    x_apprise_config_created,
+                    x_apprise_config_m_time,
+                    x_apprise_timezone,
+                } => {
+                    Ok(Success {
                         body,
                         x_apprise_config_created,
                         x_apprise_config_m_time,
                         x_apprise_timezone,
-                    } => {
-                        Ok(Success {
-                            body,
-                            x_apprise_config_created,
-                            x_apprise_config_m_time,
-                            x_apprise_timezone,
-                        })
-                    }
+                    })
+                }
+                Self::BadRequest(body) => Err(ErrorResponse::BadRequest(body)),
+                Self::Unauthorized { body, www_authenticate } => {
+                    Err(ErrorResponse::Unauthorized {
+                        body,
+                        www_authenticate,
+                    })
+                }
+                Self::Forbidden(body) => Err(ErrorResponse::Forbidden(body)),
+                Self::NotFound(body) => Err(ErrorResponse::NotFound(body)),
+                Self::InternalServerError(body) => {
+                    Err(ErrorResponse::InternalServerError(body))
                 }
             }
-            #[must_use]
-            pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
-                Self::BadRequest(body)
+        }
+        #[must_use]
+        pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
+            Self::BadRequest(body)
+        }
+        #[must_use]
+        pub(crate) const fn unauthorized(
+            body: UnauthorizedBody,
+            www_authenticate: String,
+        ) -> Self {
+            Self::Unauthorized {
+                body,
+                www_authenticate,
             }
-            #[must_use]
-            pub(crate) const fn unauthorized(
-                body: UnauthorizedBody,
-                www_authenticate: String,
-            ) -> Self {
-                Self::Unauthorized {
-                    body,
-                    www_authenticate,
-                }
-            }
-            #[must_use]
-            pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
-                Self::Forbidden(body)
-            }
-            #[must_use]
-            pub(crate) const fn not_found(body: NotFoundBody) -> Self {
-                Self::NotFound(body)
-            }
-            #[must_use]
-            pub(crate) const fn internal_server_error(body: InternalServerErrorBody) -> Self {
-                Self::InternalServerError(body)
-            }
+        }
+        #[must_use]
+        pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
+            Self::Forbidden(body)
+        }
+        #[must_use]
+        pub(crate) const fn not_found(body: NotFoundBody) -> Self {
+            Self::NotFound(body)
+        }
+        #[must_use]
+        pub(crate) const fn internal_server_error(
+            body: InternalServerErrorBody,
+        ) -> Self {
+            Self::InternalServerError(body)
         }
     }
     pub(crate) type OkBody = super::responses::Saved;
@@ -4288,7 +4875,7 @@ pub(crate) mod add_config_by_header {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         Params,
         Security<A>,
         super::Operation,
@@ -4304,13 +4891,13 @@ pub(crate) mod add_config_by_header {
             _ => None,
         }
     }
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { request: req, body, media, .. } = incoming;
-            __private::check_media(
-                __private::Message::content_type(req),
+            let DecoderInput { request: req, body, media, .. } = incoming;
+            check_media(
+                Message::content_type(req),
                 &[
                     "application/json",
                     "application/x-www-form-urlencoded",
@@ -4318,42 +4905,35 @@ pub(crate) mod add_config_by_header {
                 ],
             )?;
             Ok(Self {
-                x_apprise_config_id: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Config-ID")
-                        .map(__private::trimmed_header),
+                x_apprise_config_id: from_text(
+                    joined_header(req.headers(), "X-Apprise-Config-ID")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
                 body: if body.is_empty()
-                    && __private::Message::header(req, "content-type").is_none()
+                    && Message::header(req, "content-type").is_none()
                 {
                     None
                 } else {
                     Some(
-                        if __private::media_matches(
-                            __private::Message::content_type(req),
-                            "application/json",
-                        ) {
-                            Body::Json(__private::json_decode(None, &body)?)
-                        } else if __private::media_matches(
-                            __private::Message::content_type(req),
+                        if media_matches(
+                            Message::content_type(req),
                             "application/x-www-form-urlencoded",
                         ) {
-                            Body::XWwwFormUrlencoded(
-                                __private::form_decode(None, &body)?,
-                            )
-                        } else if __private::media_matches(
-                            __private::Message::content_type(req),
+                            Body::XWwwFormUrlencoded(form_decode(Incoming, &body)?)
+                        } else if media_matches(
+                            Message::content_type(req),
                             "multipart/form-data",
                         ) {
                             Body::FormData(
-                                __private::multipart_decode(
-                                    None,
-                                    __private::Message::content_type(req),
+                                multipart_decode(
+                                    Incoming,
+                                    Message::content_type(req),
                                     body,
                                 )?,
                             )
                         } else {
-                            Body::Json(__private::json_decode(None, &body)?)
+                            Body::Json(json_decode(Incoming, &body)?)
                         },
                     )
                 },
@@ -4361,7 +4941,7 @@ pub(crate) mod add_config_by_header {
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -4374,166 +4954,146 @@ pub(crate) mod add_config_by_header {
                         x_apprise_config_m_time,
                         x_apprise_timezone,
                     } => {
-                        let mut r = __private::new_response(http::StatusCode::OK);
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::OK);
+                        if let Some(h) = encode_header(
                             &x_apprise_config_created,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "X-Apprise-Config-Created",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "X-Apprise-Config-Created", h)?;
                         }
-                        if let Some(h) = __private::encode_header(
+                        if let Some(h) = encode_header(
                             &x_apprise_config_m_time,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "X-Apprise-Config-MTime",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "X-Apprise-Config-MTime", h)?;
                         }
-                        if let Some(h) = __private::encode_header(
+                        if let Some(h) = encode_header(
                             &x_apprise_timezone,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "X-Apprise-Timezone",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "X-Apprise-Timezone", h)?;
                         }
                         match body {
                             OkBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             OkBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Forbidden(body) => {
-                        let mut r = __private::new_response(http::StatusCode::FORBIDDEN);
+                        let mut r = new_response(http::StatusCode::FORBIDDEN);
                         match body {
                             ForbiddenBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ForbiddenBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::NotFound(body) => {
-                        let mut r = __private::new_response(http::StatusCode::NOT_FOUND);
+                        let mut r = new_response(http::StatusCode::NOT_FOUND);
                         match body {
                             NotFoundBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             NotFoundBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::InternalServerError(body) => {
-                        let mut r = __private::new_response(
+                        let mut r = new_response(
                             http::StatusCode::INTERNAL_SERVER_ERROR,
                         );
                         match body {
                             InternalServerErrorBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             InternalServerErrorBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -4546,7 +5106,12 @@ pub(crate) mod add_config_by_header {
 }
 /// Store a configuration
 pub(crate) mod add_config {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, Incoming, Message, Serialization,
+        Style, check_media, encode_header, form_decode, from_text, joined_header,
+        json_decode, json_encode_unchecked, media_matches, multipart_decode,
+        new_response, path_param, trimmed_header,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "add_config";
@@ -4596,83 +5161,148 @@ pub(crate) mod add_config {
         pub(crate) x_apprise_config_m_time: Option<String>,
         pub(crate) x_apprise_timezone: Option<String>,
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// Saved
-            #[status(http::StatusCode::OK)]
-            Ok {
-                body: OkBody,
-                /// When the configuration was first saved (UTC)
-                x_apprise_config_created: Option<String>,
-                /// When it was last saved (UTC)
-                x_apprise_config_m_time: Option<String>,
-                /// The time zone of the two above
-                x_apprise_timezone: Option<String>,
-            },
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// Saved
+        Ok {
+            body: OkBody,
+            /// When the configuration was first saved (UTC)
+            x_apprise_config_created: Option<String>,
+            /// When it was last saved (UTC)
+            x_apprise_config_m_time: Option<String>,
+            /// The time zone of the two above
+            x_apprise_timezone: Option<String>,
+        },
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok { .. } => f.write_str("status 200 (Ok)"),
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
+                }
+            }
         }
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum ErrorResponse {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
-            /// Why the request failed
-            #[status(http::StatusCode::FORBIDDEN)]
-            Forbidden(ForbiddenBody),
-            /// Why the request failed
-            #[status(http::StatusCode::NOT_FOUND)]
-            NotFound(NotFoundBody),
-            /// Why the request failed
-            #[status(http::StatusCode::INTERNAL_SERVER_ERROR)]
-            InternalServerError(InternalServerErrorBody),
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
+                }
+            }
         }
-        impl Response {
-            pub(crate) fn into_result(self) -> Result<Success, ErrorResponse> {
-                match self {
-                    Self::Ok {
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::BadRequest(..) => http::StatusCode::BAD_REQUEST,
+                Self::Unauthorized { .. } => http::StatusCode::UNAUTHORIZED,
+                Self::Forbidden(..) => http::StatusCode::FORBIDDEN,
+                Self::NotFound(..) => http::StatusCode::NOT_FOUND,
+                Self::InternalServerError(..) => http::StatusCode::INTERNAL_SERVER_ERROR,
+            }
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
+            }
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<Success, ErrorResponse> {
+            match self {
+                Self::Ok {
+                    body,
+                    x_apprise_config_created,
+                    x_apprise_config_m_time,
+                    x_apprise_timezone,
+                } => {
+                    Ok(Success {
                         body,
                         x_apprise_config_created,
                         x_apprise_config_m_time,
                         x_apprise_timezone,
-                    } => {
-                        Ok(Success {
-                            body,
-                            x_apprise_config_created,
-                            x_apprise_config_m_time,
-                            x_apprise_timezone,
-                        })
-                    }
+                    })
+                }
+                Self::BadRequest(body) => Err(ErrorResponse::BadRequest(body)),
+                Self::Unauthorized { body, www_authenticate } => {
+                    Err(ErrorResponse::Unauthorized {
+                        body,
+                        www_authenticate,
+                    })
+                }
+                Self::Forbidden(body) => Err(ErrorResponse::Forbidden(body)),
+                Self::NotFound(body) => Err(ErrorResponse::NotFound(body)),
+                Self::InternalServerError(body) => {
+                    Err(ErrorResponse::InternalServerError(body))
                 }
             }
-            #[must_use]
-            pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
-                Self::BadRequest(body)
+        }
+        #[must_use]
+        pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
+            Self::BadRequest(body)
+        }
+        #[must_use]
+        pub(crate) const fn unauthorized(
+            body: UnauthorizedBody,
+            www_authenticate: String,
+        ) -> Self {
+            Self::Unauthorized {
+                body,
+                www_authenticate,
             }
-            #[must_use]
-            pub(crate) const fn unauthorized(
-                body: UnauthorizedBody,
-                www_authenticate: String,
-            ) -> Self {
-                Self::Unauthorized {
-                    body,
-                    www_authenticate,
-                }
-            }
-            #[must_use]
-            pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
-                Self::Forbidden(body)
-            }
-            #[must_use]
-            pub(crate) const fn not_found(body: NotFoundBody) -> Self {
-                Self::NotFound(body)
-            }
-            #[must_use]
-            pub(crate) const fn internal_server_error(body: InternalServerErrorBody) -> Self {
-                Self::InternalServerError(body)
-            }
+        }
+        #[must_use]
+        pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
+            Self::Forbidden(body)
+        }
+        #[must_use]
+        pub(crate) const fn not_found(body: NotFoundBody) -> Self {
+            Self::NotFound(body)
+        }
+        #[must_use]
+        pub(crate) const fn internal_server_error(
+            body: InternalServerErrorBody,
+        ) -> Self {
+            Self::InternalServerError(body)
         }
     }
     pub(crate) type OkBody = super::responses::Saved;
@@ -4703,7 +5333,7 @@ pub(crate) mod add_config {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         Params,
         Security<A>,
         super::Operation,
@@ -4719,13 +5349,13 @@ pub(crate) mod add_config {
             _ => None,
         }
     }
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { request: req, captures, body, media, .. } = incoming;
-            __private::check_media(
-                __private::Message::content_type(req),
+            let DecoderInput { request: req, captures, body, media, .. } = incoming;
+            check_media(
+                Message::content_type(req),
                 &[
                     "application/json",
                     "application/x-www-form-urlencoded",
@@ -4733,48 +5363,36 @@ pub(crate) mod add_config {
                 ],
             )?;
             Ok(Self {
-                key: __private::path_param(
-                    captures,
-                    0,
-                    __private::Style::Simple,
-                    "/path/key",
-                )?,
-                x_apprise_config_id: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Config-ID")
-                        .map(__private::trimmed_header),
+                key: path_param(captures, 0, Style::Simple, "/path/key")?,
+                x_apprise_config_id: from_text(
+                    joined_header(req.headers(), "X-Apprise-Config-ID")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
                 body: if body.is_empty()
-                    && __private::Message::header(req, "content-type").is_none()
+                    && Message::header(req, "content-type").is_none()
                 {
                     None
                 } else {
                     Some(
-                        if __private::media_matches(
-                            __private::Message::content_type(req),
-                            "application/json",
-                        ) {
-                            Body::Json(__private::json_decode(None, &body)?)
-                        } else if __private::media_matches(
-                            __private::Message::content_type(req),
+                        if media_matches(
+                            Message::content_type(req),
                             "application/x-www-form-urlencoded",
                         ) {
-                            Body::XWwwFormUrlencoded(
-                                __private::form_decode(None, &body)?,
-                            )
-                        } else if __private::media_matches(
-                            __private::Message::content_type(req),
+                            Body::XWwwFormUrlencoded(form_decode(Incoming, &body)?)
+                        } else if media_matches(
+                            Message::content_type(req),
                             "multipart/form-data",
                         ) {
                             Body::FormData(
-                                __private::multipart_decode(
-                                    None,
-                                    __private::Message::content_type(req),
+                                multipart_decode(
+                                    Incoming,
+                                    Message::content_type(req),
                                     body,
                                 )?,
                             )
                         } else {
-                            Body::Json(__private::json_decode(None, &body)?)
+                            Body::Json(json_decode(Incoming, &body)?)
                         },
                     )
                 },
@@ -4782,7 +5400,7 @@ pub(crate) mod add_config {
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -4795,166 +5413,146 @@ pub(crate) mod add_config {
                         x_apprise_config_m_time,
                         x_apprise_timezone,
                     } => {
-                        let mut r = __private::new_response(http::StatusCode::OK);
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::OK);
+                        if let Some(h) = encode_header(
                             &x_apprise_config_created,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "X-Apprise-Config-Created",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "X-Apprise-Config-Created", h)?;
                         }
-                        if let Some(h) = __private::encode_header(
+                        if let Some(h) = encode_header(
                             &x_apprise_config_m_time,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "X-Apprise-Config-MTime",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "X-Apprise-Config-MTime", h)?;
                         }
-                        if let Some(h) = __private::encode_header(
+                        if let Some(h) = encode_header(
                             &x_apprise_timezone,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "X-Apprise-Timezone",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "X-Apprise-Timezone", h)?;
                         }
                         match body {
                             OkBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             OkBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Forbidden(body) => {
-                        let mut r = __private::new_response(http::StatusCode::FORBIDDEN);
+                        let mut r = new_response(http::StatusCode::FORBIDDEN);
                         match body {
                             ForbiddenBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ForbiddenBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::NotFound(body) => {
-                        let mut r = __private::new_response(http::StatusCode::NOT_FOUND);
+                        let mut r = new_response(http::StatusCode::NOT_FOUND);
                         match body {
                             NotFoundBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             NotFoundBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::InternalServerError(body) => {
-                        let mut r = __private::new_response(
+                        let mut r = new_response(
                             http::StatusCode::INTERNAL_SERVER_ERROR,
                         );
                         match body {
                             InternalServerErrorBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             InternalServerErrorBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -4967,7 +5565,11 @@ pub(crate) mod add_config {
 }
 /// Delete the configuration stored under `X-Apprise-Config-ID`, and its login
 pub(crate) mod delete_config_by_header {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, Message, Serialization, check_media,
+        encode_header, from_text, joined_header, json_encode_unchecked, new_response,
+        trimmed_header,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "delete_config_by_header";
@@ -5003,70 +5605,135 @@ pub(crate) mod delete_config_by_header {
             }
         }
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// Done
-            #[status(http::StatusCode::OK)]
-            Ok(OkBody),
-            /// Nothing was stored under this Config ID
-            #[status(http::StatusCode::NO_CONTENT)]
-            NoContent,
-        }
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum ErrorResponse {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
-            /// Why the request failed
-            #[status(http::StatusCode::FORBIDDEN)]
-            Forbidden(ForbiddenBody),
-            /// Why the request failed
-            #[status(http::StatusCode::NOT_FOUND)]
-            NotFound(NotFoundBody),
-            /// Why the request failed
-            #[status(http::StatusCode::INTERNAL_SERVER_ERROR)]
-            InternalServerError(InternalServerErrorBody),
-        }
-        impl Response {
-            pub(crate) fn into_result(self) -> Result<Self, ErrorResponse> {
-                match self {
-                    success @ (Self::Ok(..) | Self::NoContent) => Ok(success),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// Done
+        Ok(OkBody),
+        /// Nothing was stored under this Config ID
+        NoContent,
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(..) => f.write_str("status 200 (Ok)"),
+                Self::NoContent => f.write_str("status 204 (NoContent)"),
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
                 }
             }
-            #[must_use]
-            pub(crate) const fn ok(body: OkBody) -> Self {
-                Self::Ok(body)
-            }
-            #[must_use]
-            pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
-                Self::BadRequest(body)
-            }
-            #[must_use]
-            pub(crate) const fn unauthorized(
-                body: UnauthorizedBody,
-                www_authenticate: String,
-            ) -> Self {
-                Self::Unauthorized {
-                    body,
-                    www_authenticate,
+        }
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
                 }
             }
-            #[must_use]
-            pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
-                Self::Forbidden(body)
+        }
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::BadRequest(..) => http::StatusCode::BAD_REQUEST,
+                Self::Unauthorized { .. } => http::StatusCode::UNAUTHORIZED,
+                Self::Forbidden(..) => http::StatusCode::FORBIDDEN,
+                Self::NotFound(..) => http::StatusCode::NOT_FOUND,
+                Self::InternalServerError(..) => http::StatusCode::INTERNAL_SERVER_ERROR,
             }
-            #[must_use]
-            pub(crate) const fn not_found(body: NotFoundBody) -> Self {
-                Self::NotFound(body)
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
             }
-            #[must_use]
-            pub(crate) const fn internal_server_error(body: InternalServerErrorBody) -> Self {
-                Self::InternalServerError(body)
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<Self, ErrorResponse> {
+            match self {
+                success @ (Self::Ok(..) | Self::NoContent) => Ok(success),
+                Self::BadRequest(body) => Err(ErrorResponse::BadRequest(body)),
+                Self::Unauthorized { body, www_authenticate } => {
+                    Err(ErrorResponse::Unauthorized {
+                        body,
+                        www_authenticate,
+                    })
+                }
+                Self::Forbidden(body) => Err(ErrorResponse::Forbidden(body)),
+                Self::NotFound(body) => Err(ErrorResponse::NotFound(body)),
+                Self::InternalServerError(body) => {
+                    Err(ErrorResponse::InternalServerError(body))
+                }
             }
+        }
+        #[must_use]
+        pub(crate) const fn ok(body: OkBody) -> Self {
+            Self::Ok(body)
+        }
+        #[must_use]
+        pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
+            Self::BadRequest(body)
+        }
+        #[must_use]
+        pub(crate) const fn unauthorized(
+            body: UnauthorizedBody,
+            www_authenticate: String,
+        ) -> Self {
+            Self::Unauthorized {
+                body,
+                www_authenticate,
+            }
+        }
+        #[must_use]
+        pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
+            Self::Forbidden(body)
+        }
+        #[must_use]
+        pub(crate) const fn not_found(body: NotFoundBody) -> Self {
+            Self::NotFound(body)
+        }
+        #[must_use]
+        pub(crate) const fn internal_server_error(
+            body: InternalServerErrorBody,
+        ) -> Self {
+            Self::InternalServerError(body)
         }
     }
     pub(crate) type OkBody = super::responses::Changed;
@@ -5097,7 +5764,7 @@ pub(crate) mod delete_config_by_header {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         Params,
         Security<A>,
         super::Operation,
@@ -5113,33 +5780,33 @@ pub(crate) mod delete_config_by_header {
             _ => None,
         }
     }
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { request: req, body, stream, media, .. } = incoming;
-            __private::check_media(__private::Message::content_type(req), &["*/*"])?;
+            let DecoderInput { request: req, body, stream, media, .. } = incoming;
+            check_media(Message::content_type(req), &["*/*"])?;
             Ok(Self {
-                x_apprise_config_id: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Config-ID")
-                        .map(__private::trimmed_header),
+                x_apprise_config_id: from_text(
+                    joined_header(req.headers(), "X-Apprise-Config-ID")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
                 body: if body.is_empty() && !stream.is_some()
-                    && __private::Message::header(req, "content-type").is_none()
+                    && Message::header(req, "content-type").is_none()
                 {
                     None
                 } else {
                     Some(
                         ::honig::Blob::from_request(body, &stream)
-                            .with_content_type(__private::Message::content_type(req)),
+                            .with_content_type(Message::content_type(req)),
                     )
                 },
                 media: Media::from_index(media),
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -5147,139 +5814,129 @@ pub(crate) mod delete_config_by_header {
             Ok(
                 match self {
                     Self::Ok(body) => {
-                        let mut r = __private::new_response(http::StatusCode::OK);
+                        let mut r = new_response(http::StatusCode::OK);
                         match body {
                             OkBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             OkBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
-                    Self::NoContent => {
-                        __private::new_response(http::StatusCode::NO_CONTENT)
-                    }
+                    Self::NoContent => new_response(http::StatusCode::NO_CONTENT),
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Forbidden(body) => {
-                        let mut r = __private::new_response(http::StatusCode::FORBIDDEN);
+                        let mut r = new_response(http::StatusCode::FORBIDDEN);
                         match body {
                             ForbiddenBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ForbiddenBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::NotFound(body) => {
-                        let mut r = __private::new_response(http::StatusCode::NOT_FOUND);
+                        let mut r = new_response(http::StatusCode::NOT_FOUND);
                         match body {
                             NotFoundBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             NotFoundBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::InternalServerError(body) => {
-                        let mut r = __private::new_response(
+                        let mut r = new_response(
                             http::StatusCode::INTERNAL_SERVER_ERROR,
                         );
                         match body {
                             InternalServerErrorBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             InternalServerErrorBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -5292,7 +5949,11 @@ pub(crate) mod delete_config_by_header {
 }
 /// Delete the stored configuration and its login
 pub(crate) mod delete_config {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, Message, Serialization, Style,
+        check_media, encode_header, from_text, joined_header, json_encode_unchecked,
+        new_response, path_param, trimmed_header,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "delete_config";
@@ -5330,70 +5991,135 @@ pub(crate) mod delete_config {
             }
         }
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// Done
-            #[status(http::StatusCode::OK)]
-            Ok(OkBody),
-            /// Nothing was stored under this Config ID
-            #[status(http::StatusCode::NO_CONTENT)]
-            NoContent,
-        }
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum ErrorResponse {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
-            /// Why the request failed
-            #[status(http::StatusCode::FORBIDDEN)]
-            Forbidden(ForbiddenBody),
-            /// Why the request failed
-            #[status(http::StatusCode::NOT_FOUND)]
-            NotFound(NotFoundBody),
-            /// Why the request failed
-            #[status(http::StatusCode::INTERNAL_SERVER_ERROR)]
-            InternalServerError(InternalServerErrorBody),
-        }
-        impl Response {
-            pub(crate) fn into_result(self) -> Result<Self, ErrorResponse> {
-                match self {
-                    success @ (Self::Ok(..) | Self::NoContent) => Ok(success),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// Done
+        Ok(OkBody),
+        /// Nothing was stored under this Config ID
+        NoContent,
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(..) => f.write_str("status 200 (Ok)"),
+                Self::NoContent => f.write_str("status 204 (NoContent)"),
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
                 }
             }
-            #[must_use]
-            pub(crate) const fn ok(body: OkBody) -> Self {
-                Self::Ok(body)
-            }
-            #[must_use]
-            pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
-                Self::BadRequest(body)
-            }
-            #[must_use]
-            pub(crate) const fn unauthorized(
-                body: UnauthorizedBody,
-                www_authenticate: String,
-            ) -> Self {
-                Self::Unauthorized {
-                    body,
-                    www_authenticate,
+        }
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
                 }
             }
-            #[must_use]
-            pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
-                Self::Forbidden(body)
+        }
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::BadRequest(..) => http::StatusCode::BAD_REQUEST,
+                Self::Unauthorized { .. } => http::StatusCode::UNAUTHORIZED,
+                Self::Forbidden(..) => http::StatusCode::FORBIDDEN,
+                Self::NotFound(..) => http::StatusCode::NOT_FOUND,
+                Self::InternalServerError(..) => http::StatusCode::INTERNAL_SERVER_ERROR,
             }
-            #[must_use]
-            pub(crate) const fn not_found(body: NotFoundBody) -> Self {
-                Self::NotFound(body)
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
             }
-            #[must_use]
-            pub(crate) const fn internal_server_error(body: InternalServerErrorBody) -> Self {
-                Self::InternalServerError(body)
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<Self, ErrorResponse> {
+            match self {
+                success @ (Self::Ok(..) | Self::NoContent) => Ok(success),
+                Self::BadRequest(body) => Err(ErrorResponse::BadRequest(body)),
+                Self::Unauthorized { body, www_authenticate } => {
+                    Err(ErrorResponse::Unauthorized {
+                        body,
+                        www_authenticate,
+                    })
+                }
+                Self::Forbidden(body) => Err(ErrorResponse::Forbidden(body)),
+                Self::NotFound(body) => Err(ErrorResponse::NotFound(body)),
+                Self::InternalServerError(body) => {
+                    Err(ErrorResponse::InternalServerError(body))
+                }
             }
+        }
+        #[must_use]
+        pub(crate) const fn ok(body: OkBody) -> Self {
+            Self::Ok(body)
+        }
+        #[must_use]
+        pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
+            Self::BadRequest(body)
+        }
+        #[must_use]
+        pub(crate) const fn unauthorized(
+            body: UnauthorizedBody,
+            www_authenticate: String,
+        ) -> Self {
+            Self::Unauthorized {
+                body,
+                www_authenticate,
+            }
+        }
+        #[must_use]
+        pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
+            Self::Forbidden(body)
+        }
+        #[must_use]
+        pub(crate) const fn not_found(body: NotFoundBody) -> Self {
+            Self::NotFound(body)
+        }
+        #[must_use]
+        pub(crate) const fn internal_server_error(
+            body: InternalServerErrorBody,
+        ) -> Self {
+            Self::InternalServerError(body)
         }
     }
     pub(crate) type OkBody = super::responses::Changed;
@@ -5424,7 +6150,7 @@ pub(crate) mod delete_config {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         Params,
         Security<A>,
         super::Operation,
@@ -5440,46 +6166,34 @@ pub(crate) mod delete_config {
             _ => None,
         }
     }
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput {
-                request: req,
-                captures,
-                body,
-                stream,
-                media,
-                ..
-            } = incoming;
-            __private::check_media(__private::Message::content_type(req), &["*/*"])?;
+            let DecoderInput { request: req, captures, body, stream, media, .. } = incoming;
+            check_media(Message::content_type(req), &["*/*"])?;
             Ok(Self {
-                key: __private::path_param(
-                    captures,
-                    0,
-                    __private::Style::Simple,
-                    "/path/key",
-                )?,
-                x_apprise_config_id: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Config-ID")
-                        .map(__private::trimmed_header),
+                key: path_param(captures, 0, Style::Simple, "/path/key")?,
+                x_apprise_config_id: from_text(
+                    joined_header(req.headers(), "X-Apprise-Config-ID")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
                 body: if body.is_empty() && !stream.is_some()
-                    && __private::Message::header(req, "content-type").is_none()
+                    && Message::header(req, "content-type").is_none()
                 {
                     None
                 } else {
                     Some(
                         ::honig::Blob::from_request(body, &stream)
-                            .with_content_type(__private::Message::content_type(req)),
+                            .with_content_type(Message::content_type(req)),
                     )
                 },
                 media: Media::from_index(media),
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -5487,139 +6201,129 @@ pub(crate) mod delete_config {
             Ok(
                 match self {
                     Self::Ok(body) => {
-                        let mut r = __private::new_response(http::StatusCode::OK);
+                        let mut r = new_response(http::StatusCode::OK);
                         match body {
                             OkBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             OkBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
-                    Self::NoContent => {
-                        __private::new_response(http::StatusCode::NO_CONTENT)
-                    }
+                    Self::NoContent => new_response(http::StatusCode::NO_CONTENT),
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Forbidden(body) => {
-                        let mut r = __private::new_response(http::StatusCode::FORBIDDEN);
+                        let mut r = new_response(http::StatusCode::FORBIDDEN);
                         match body {
                             ForbiddenBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ForbiddenBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::NotFound(body) => {
-                        let mut r = __private::new_response(http::StatusCode::NOT_FOUND);
+                        let mut r = new_response(http::StatusCode::NOT_FOUND);
                         match body {
                             NotFoundBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             NotFoundBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::InternalServerError(body) => {
-                        let mut r = __private::new_response(
+                        let mut r = new_response(
                             http::StatusCode::INTERNAL_SERVER_ERROR,
                         );
                         match body {
                             InternalServerErrorBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             InternalServerErrorBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -5632,7 +6336,12 @@ pub(crate) mod delete_config {
 }
 /// Move the configuration under `X-Apprise-Config-ID` (or the form's `from`) to `to`
 pub(crate) mod move_config_by_header {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, Incoming, Message, Serialization,
+        check_media, encode_header, form_decode, from_text, joined_header, json_decode,
+        json_encode_unchecked, media_matches, multipart_decode, new_response,
+        trimmed_header,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "move_config_by_header";
@@ -5673,81 +6382,162 @@ pub(crate) mod move_config_by_header {
         XWwwFormUrlencoded(types::MoveConfigurationForm),
         FormData(types::MoveConfigurationForm),
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// Done
-            #[status(http::StatusCode::OK)]
-            Ok(OkBody),
-        }
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum ErrorResponse {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
-            /// Why the request failed
-            #[status(http::StatusCode::FORBIDDEN)]
-            Forbidden(ForbiddenBody),
-            /// Why the request failed
-            #[status(http::StatusCode::NOT_FOUND)]
-            NotFound(NotFoundBody),
-            /// Why the request failed
-            #[status(http::StatusCode::CONFLICT)]
-            Conflict(ConflictBody),
-            /// Why the request failed
-            #[status(http::StatusCode::FAILED_DEPENDENCY)]
-            FailedDependency(FailedDependencyBody),
-            /// Why the request failed
-            #[status(http::StatusCode::INTERNAL_SERVER_ERROR)]
-            InternalServerError(InternalServerErrorBody),
-        }
-        impl Response {
-            pub(crate) fn into_result(self) -> Result<OkBody, ErrorResponse> {
-                match self {
-                    Self::Ok(body) => Ok(body),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// Done
+        Ok(OkBody),
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        Conflict(ConflictBody),
+        /// Why the request failed
+        FailedDependency(FailedDependencyBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(..) => f.write_str("status 200 (Ok)"),
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::Conflict(..) => f.write_str("status 409 (Conflict)"),
+                Self::FailedDependency(..) => {
+                    f.write_str("status 424 (FailedDependency)")
+                }
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
                 }
             }
-            #[must_use]
-            pub(crate) const fn ok(body: OkBody) -> Self {
-                Self::Ok(body)
-            }
-            #[must_use]
-            pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
-                Self::BadRequest(body)
-            }
-            #[must_use]
-            pub(crate) const fn unauthorized(
-                body: UnauthorizedBody,
-                www_authenticate: String,
-            ) -> Self {
-                Self::Unauthorized {
-                    body,
-                    www_authenticate,
+        }
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        Conflict(ConflictBody),
+        /// Why the request failed
+        FailedDependency(FailedDependencyBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::Conflict(..) => f.write_str("status 409 (Conflict)"),
+                Self::FailedDependency(..) => {
+                    f.write_str("status 424 (FailedDependency)")
+                }
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
                 }
             }
-            #[must_use]
-            pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
-                Self::Forbidden(body)
+        }
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::BadRequest(..) => http::StatusCode::BAD_REQUEST,
+                Self::Unauthorized { .. } => http::StatusCode::UNAUTHORIZED,
+                Self::Forbidden(..) => http::StatusCode::FORBIDDEN,
+                Self::NotFound(..) => http::StatusCode::NOT_FOUND,
+                Self::Conflict(..) => http::StatusCode::CONFLICT,
+                Self::FailedDependency(..) => http::StatusCode::FAILED_DEPENDENCY,
+                Self::InternalServerError(..) => http::StatusCode::INTERNAL_SERVER_ERROR,
             }
-            #[must_use]
-            pub(crate) const fn not_found(body: NotFoundBody) -> Self {
-                Self::NotFound(body)
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
             }
-            #[must_use]
-            pub(crate) const fn conflict(body: ConflictBody) -> Self {
-                Self::Conflict(body)
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<OkBody, ErrorResponse> {
+            match self {
+                Self::Ok(body) => Ok(body),
+                Self::BadRequest(body) => Err(ErrorResponse::BadRequest(body)),
+                Self::Unauthorized { body, www_authenticate } => {
+                    Err(ErrorResponse::Unauthorized {
+                        body,
+                        www_authenticate,
+                    })
+                }
+                Self::Forbidden(body) => Err(ErrorResponse::Forbidden(body)),
+                Self::NotFound(body) => Err(ErrorResponse::NotFound(body)),
+                Self::Conflict(body) => Err(ErrorResponse::Conflict(body)),
+                Self::FailedDependency(body) => {
+                    Err(ErrorResponse::FailedDependency(body))
+                }
+                Self::InternalServerError(body) => {
+                    Err(ErrorResponse::InternalServerError(body))
+                }
             }
-            #[must_use]
-            pub(crate) const fn failed_dependency(body: FailedDependencyBody) -> Self {
-                Self::FailedDependency(body)
+        }
+        #[must_use]
+        pub(crate) const fn ok(body: OkBody) -> Self {
+            Self::Ok(body)
+        }
+        #[must_use]
+        pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
+            Self::BadRequest(body)
+        }
+        #[must_use]
+        pub(crate) const fn unauthorized(
+            body: UnauthorizedBody,
+            www_authenticate: String,
+        ) -> Self {
+            Self::Unauthorized {
+                body,
+                www_authenticate,
             }
-            #[must_use]
-            pub(crate) const fn internal_server_error(body: InternalServerErrorBody) -> Self {
-                Self::InternalServerError(body)
-            }
+        }
+        #[must_use]
+        pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
+            Self::Forbidden(body)
+        }
+        #[must_use]
+        pub(crate) const fn not_found(body: NotFoundBody) -> Self {
+            Self::NotFound(body)
+        }
+        #[must_use]
+        pub(crate) const fn conflict(body: ConflictBody) -> Self {
+            Self::Conflict(body)
+        }
+        #[must_use]
+        pub(crate) const fn failed_dependency(body: FailedDependencyBody) -> Self {
+            Self::FailedDependency(body)
+        }
+        #[must_use]
+        pub(crate) const fn internal_server_error(
+            body: InternalServerErrorBody,
+        ) -> Self {
+            Self::InternalServerError(body)
         }
     }
     pub(crate) type OkBody = super::responses::Changed;
@@ -5780,7 +6570,7 @@ pub(crate) mod move_config_by_header {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         Params,
         Security<A>,
         super::Operation,
@@ -5796,13 +6586,13 @@ pub(crate) mod move_config_by_header {
             _ => None,
         }
     }
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { request: req, body, media, .. } = incoming;
-            __private::check_media(
-                __private::Message::content_type(req),
+            let DecoderInput { request: req, body, media, .. } = incoming;
+            check_media(
+                Message::content_type(req),
                 &[
                     "application/json",
                     "application/x-www-form-urlencoded",
@@ -5810,42 +6600,35 @@ pub(crate) mod move_config_by_header {
                 ],
             )?;
             Ok(Self {
-                x_apprise_config_id: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Config-ID")
-                        .map(__private::trimmed_header),
+                x_apprise_config_id: from_text(
+                    joined_header(req.headers(), "X-Apprise-Config-ID")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
                 body: if body.is_empty()
-                    && __private::Message::header(req, "content-type").is_none()
+                    && Message::header(req, "content-type").is_none()
                 {
                     None
                 } else {
                     Some(
-                        if __private::media_matches(
-                            __private::Message::content_type(req),
-                            "application/json",
-                        ) {
-                            Body::Json(__private::json_decode(None, &body)?)
-                        } else if __private::media_matches(
-                            __private::Message::content_type(req),
+                        if media_matches(
+                            Message::content_type(req),
                             "application/x-www-form-urlencoded",
                         ) {
-                            Body::XWwwFormUrlencoded(
-                                __private::form_decode(None, &body)?,
-                            )
-                        } else if __private::media_matches(
-                            __private::Message::content_type(req),
+                            Body::XWwwFormUrlencoded(form_decode(Incoming, &body)?)
+                        } else if media_matches(
+                            Message::content_type(req),
                             "multipart/form-data",
                         ) {
                             Body::FormData(
-                                __private::multipart_decode(
-                                    None,
-                                    __private::Message::content_type(req),
+                                multipart_decode(
+                                    Incoming,
+                                    Message::content_type(req),
                                     body,
                                 )?,
                             )
                         } else {
-                            Body::Json(__private::json_decode(None, &body)?)
+                            Body::Json(json_decode(Incoming, &body)?)
                         },
                     )
                 },
@@ -5853,7 +6636,7 @@ pub(crate) mod move_config_by_header {
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -5861,178 +6644,168 @@ pub(crate) mod move_config_by_header {
             Ok(
                 match self {
                     Self::Ok(body) => {
-                        let mut r = __private::new_response(http::StatusCode::OK);
+                        let mut r = new_response(http::StatusCode::OK);
                         match body {
                             OkBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             OkBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Forbidden(body) => {
-                        let mut r = __private::new_response(http::StatusCode::FORBIDDEN);
+                        let mut r = new_response(http::StatusCode::FORBIDDEN);
                         match body {
                             ForbiddenBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ForbiddenBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::NotFound(body) => {
-                        let mut r = __private::new_response(http::StatusCode::NOT_FOUND);
+                        let mut r = new_response(http::StatusCode::NOT_FOUND);
                         match body {
                             NotFoundBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             NotFoundBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Conflict(body) => {
-                        let mut r = __private::new_response(http::StatusCode::CONFLICT);
+                        let mut r = new_response(http::StatusCode::CONFLICT);
                         match body {
                             ConflictBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ConflictBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::FailedDependency(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::FAILED_DEPENDENCY,
-                        );
+                        let mut r = new_response(http::StatusCode::FAILED_DEPENDENCY);
                         match body {
                             FailedDependencyBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             FailedDependencyBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::InternalServerError(body) => {
-                        let mut r = __private::new_response(
+                        let mut r = new_response(
                             http::StatusCode::INTERNAL_SERVER_ERROR,
                         );
                         match body {
                             InternalServerErrorBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             InternalServerErrorBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -6045,7 +6818,12 @@ pub(crate) mod move_config_by_header {
 }
 /// Move a configuration and its login to the free Config ID `to`
 pub(crate) mod move_config {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, Incoming, Message, Serialization,
+        Style, check_media, encode_header, form_decode, from_text, joined_header,
+        json_decode, json_encode_unchecked, media_matches, multipart_decode,
+        new_response, path_param, trimmed_header,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "move_config";
@@ -6088,81 +6866,162 @@ pub(crate) mod move_config {
         XWwwFormUrlencoded(types::MoveConfigurationForm),
         FormData(types::MoveConfigurationForm),
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// Done
-            #[status(http::StatusCode::OK)]
-            Ok(OkBody),
-        }
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum ErrorResponse {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
-            /// Why the request failed
-            #[status(http::StatusCode::FORBIDDEN)]
-            Forbidden(ForbiddenBody),
-            /// Why the request failed
-            #[status(http::StatusCode::NOT_FOUND)]
-            NotFound(NotFoundBody),
-            /// Why the request failed
-            #[status(http::StatusCode::CONFLICT)]
-            Conflict(ConflictBody),
-            /// Why the request failed
-            #[status(http::StatusCode::FAILED_DEPENDENCY)]
-            FailedDependency(FailedDependencyBody),
-            /// Why the request failed
-            #[status(http::StatusCode::INTERNAL_SERVER_ERROR)]
-            InternalServerError(InternalServerErrorBody),
-        }
-        impl Response {
-            pub(crate) fn into_result(self) -> Result<OkBody, ErrorResponse> {
-                match self {
-                    Self::Ok(body) => Ok(body),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// Done
+        Ok(OkBody),
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        Conflict(ConflictBody),
+        /// Why the request failed
+        FailedDependency(FailedDependencyBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(..) => f.write_str("status 200 (Ok)"),
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::Conflict(..) => f.write_str("status 409 (Conflict)"),
+                Self::FailedDependency(..) => {
+                    f.write_str("status 424 (FailedDependency)")
+                }
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
                 }
             }
-            #[must_use]
-            pub(crate) const fn ok(body: OkBody) -> Self {
-                Self::Ok(body)
-            }
-            #[must_use]
-            pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
-                Self::BadRequest(body)
-            }
-            #[must_use]
-            pub(crate) const fn unauthorized(
-                body: UnauthorizedBody,
-                www_authenticate: String,
-            ) -> Self {
-                Self::Unauthorized {
-                    body,
-                    www_authenticate,
+        }
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        Conflict(ConflictBody),
+        /// Why the request failed
+        FailedDependency(FailedDependencyBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::Conflict(..) => f.write_str("status 409 (Conflict)"),
+                Self::FailedDependency(..) => {
+                    f.write_str("status 424 (FailedDependency)")
+                }
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
                 }
             }
-            #[must_use]
-            pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
-                Self::Forbidden(body)
+        }
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::BadRequest(..) => http::StatusCode::BAD_REQUEST,
+                Self::Unauthorized { .. } => http::StatusCode::UNAUTHORIZED,
+                Self::Forbidden(..) => http::StatusCode::FORBIDDEN,
+                Self::NotFound(..) => http::StatusCode::NOT_FOUND,
+                Self::Conflict(..) => http::StatusCode::CONFLICT,
+                Self::FailedDependency(..) => http::StatusCode::FAILED_DEPENDENCY,
+                Self::InternalServerError(..) => http::StatusCode::INTERNAL_SERVER_ERROR,
             }
-            #[must_use]
-            pub(crate) const fn not_found(body: NotFoundBody) -> Self {
-                Self::NotFound(body)
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
             }
-            #[must_use]
-            pub(crate) const fn conflict(body: ConflictBody) -> Self {
-                Self::Conflict(body)
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<OkBody, ErrorResponse> {
+            match self {
+                Self::Ok(body) => Ok(body),
+                Self::BadRequest(body) => Err(ErrorResponse::BadRequest(body)),
+                Self::Unauthorized { body, www_authenticate } => {
+                    Err(ErrorResponse::Unauthorized {
+                        body,
+                        www_authenticate,
+                    })
+                }
+                Self::Forbidden(body) => Err(ErrorResponse::Forbidden(body)),
+                Self::NotFound(body) => Err(ErrorResponse::NotFound(body)),
+                Self::Conflict(body) => Err(ErrorResponse::Conflict(body)),
+                Self::FailedDependency(body) => {
+                    Err(ErrorResponse::FailedDependency(body))
+                }
+                Self::InternalServerError(body) => {
+                    Err(ErrorResponse::InternalServerError(body))
+                }
             }
-            #[must_use]
-            pub(crate) const fn failed_dependency(body: FailedDependencyBody) -> Self {
-                Self::FailedDependency(body)
+        }
+        #[must_use]
+        pub(crate) const fn ok(body: OkBody) -> Self {
+            Self::Ok(body)
+        }
+        #[must_use]
+        pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
+            Self::BadRequest(body)
+        }
+        #[must_use]
+        pub(crate) const fn unauthorized(
+            body: UnauthorizedBody,
+            www_authenticate: String,
+        ) -> Self {
+            Self::Unauthorized {
+                body,
+                www_authenticate,
             }
-            #[must_use]
-            pub(crate) const fn internal_server_error(body: InternalServerErrorBody) -> Self {
-                Self::InternalServerError(body)
-            }
+        }
+        #[must_use]
+        pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
+            Self::Forbidden(body)
+        }
+        #[must_use]
+        pub(crate) const fn not_found(body: NotFoundBody) -> Self {
+            Self::NotFound(body)
+        }
+        #[must_use]
+        pub(crate) const fn conflict(body: ConflictBody) -> Self {
+            Self::Conflict(body)
+        }
+        #[must_use]
+        pub(crate) const fn failed_dependency(body: FailedDependencyBody) -> Self {
+            Self::FailedDependency(body)
+        }
+        #[must_use]
+        pub(crate) const fn internal_server_error(
+            body: InternalServerErrorBody,
+        ) -> Self {
+            Self::InternalServerError(body)
         }
     }
     pub(crate) type OkBody = super::responses::Changed;
@@ -6195,7 +7054,7 @@ pub(crate) mod move_config {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         Params,
         Security<A>,
         super::Operation,
@@ -6211,13 +7070,13 @@ pub(crate) mod move_config {
             _ => None,
         }
     }
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { request: req, captures, body, media, .. } = incoming;
-            __private::check_media(
-                __private::Message::content_type(req),
+            let DecoderInput { request: req, captures, body, media, .. } = incoming;
+            check_media(
+                Message::content_type(req),
                 &[
                     "application/json",
                     "application/x-www-form-urlencoded",
@@ -6225,48 +7084,36 @@ pub(crate) mod move_config {
                 ],
             )?;
             Ok(Self {
-                key: __private::path_param(
-                    captures,
-                    0,
-                    __private::Style::Simple,
-                    "/path/key",
-                )?,
-                x_apprise_config_id: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Config-ID")
-                        .map(__private::trimmed_header),
+                key: path_param(captures, 0, Style::Simple, "/path/key")?,
+                x_apprise_config_id: from_text(
+                    joined_header(req.headers(), "X-Apprise-Config-ID")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
                 body: if body.is_empty()
-                    && __private::Message::header(req, "content-type").is_none()
+                    && Message::header(req, "content-type").is_none()
                 {
                     None
                 } else {
                     Some(
-                        if __private::media_matches(
-                            __private::Message::content_type(req),
-                            "application/json",
-                        ) {
-                            Body::Json(__private::json_decode(None, &body)?)
-                        } else if __private::media_matches(
-                            __private::Message::content_type(req),
+                        if media_matches(
+                            Message::content_type(req),
                             "application/x-www-form-urlencoded",
                         ) {
-                            Body::XWwwFormUrlencoded(
-                                __private::form_decode(None, &body)?,
-                            )
-                        } else if __private::media_matches(
-                            __private::Message::content_type(req),
+                            Body::XWwwFormUrlencoded(form_decode(Incoming, &body)?)
+                        } else if media_matches(
+                            Message::content_type(req),
                             "multipart/form-data",
                         ) {
                             Body::FormData(
-                                __private::multipart_decode(
-                                    None,
-                                    __private::Message::content_type(req),
+                                multipart_decode(
+                                    Incoming,
+                                    Message::content_type(req),
                                     body,
                                 )?,
                             )
                         } else {
-                            Body::Json(__private::json_decode(None, &body)?)
+                            Body::Json(json_decode(Incoming, &body)?)
                         },
                     )
                 },
@@ -6274,7 +7121,7 @@ pub(crate) mod move_config {
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -6282,178 +7129,168 @@ pub(crate) mod move_config {
             Ok(
                 match self {
                     Self::Ok(body) => {
-                        let mut r = __private::new_response(http::StatusCode::OK);
+                        let mut r = new_response(http::StatusCode::OK);
                         match body {
                             OkBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             OkBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Forbidden(body) => {
-                        let mut r = __private::new_response(http::StatusCode::FORBIDDEN);
+                        let mut r = new_response(http::StatusCode::FORBIDDEN);
                         match body {
                             ForbiddenBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ForbiddenBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::NotFound(body) => {
-                        let mut r = __private::new_response(http::StatusCode::NOT_FOUND);
+                        let mut r = new_response(http::StatusCode::NOT_FOUND);
                         match body {
                             NotFoundBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             NotFoundBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Conflict(body) => {
-                        let mut r = __private::new_response(http::StatusCode::CONFLICT);
+                        let mut r = new_response(http::StatusCode::CONFLICT);
                         match body {
                             ConflictBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ConflictBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::FailedDependency(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::FAILED_DEPENDENCY,
-                        );
+                        let mut r = new_response(http::StatusCode::FAILED_DEPENDENCY);
                         match body {
                             FailedDependencyBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             FailedDependencyBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::InternalServerError(body) => {
-                        let mut r = __private::new_response(
+                        let mut r = new_response(
                             http::StatusCode::INTERNAL_SERVER_ERROR,
                         );
                         match body {
                             InternalServerErrorBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             InternalServerErrorBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -6465,7 +7302,11 @@ pub(crate) mod move_config {
     }
 }
 pub(crate) mod get_auth_by_header {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, JsonText, Message, Serialization,
+        body_response, encode_header, from_text, joined_header, json_encode_unchecked,
+        new_response, trimmed_header,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "get_auth_by_header";
@@ -6476,61 +7317,112 @@ pub(crate) mod get_auth_by_header {
         /// The Config ID outside the URL (kept out of access logs). It wins over the one in the path; an empty one is ignored.
         pub(crate) x_apprise_config_id: Option<types::ConfigIdHeader>,
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// The login and access mode
-            #[status(http::StatusCode::OK)]
-            #[show_body]
-            Ok(types::AuthState),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// The login and access mode
+        Ok(types::AuthState),
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(body) => write!(f, "status 200 (Ok): {}", JsonText(body)),
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+            }
         }
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum ErrorResponse {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
-            /// Why the request failed
-            #[status(http::StatusCode::FORBIDDEN)]
-            Forbidden(ForbiddenBody),
-            /// Why the request failed
-            #[status(http::StatusCode::NOT_FOUND)]
-            NotFound(NotFoundBody),
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+            }
         }
-        impl Response {
-            pub(crate) fn into_result(self) -> Result<types::AuthState, ErrorResponse> {
-                match self {
-                    Self::Ok(body) => Ok(body),
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::BadRequest(..) => http::StatusCode::BAD_REQUEST,
+                Self::Unauthorized { .. } => http::StatusCode::UNAUTHORIZED,
+                Self::Forbidden(..) => http::StatusCode::FORBIDDEN,
+                Self::NotFound(..) => http::StatusCode::NOT_FOUND,
+            }
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
+            }
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<types::AuthState, ErrorResponse> {
+            match self {
+                Self::Ok(body) => Ok(body),
+                Self::BadRequest(body) => Err(ErrorResponse::BadRequest(body)),
+                Self::Unauthorized { body, www_authenticate } => {
+                    Err(ErrorResponse::Unauthorized {
+                        body,
+                        www_authenticate,
+                    })
                 }
+                Self::Forbidden(body) => Err(ErrorResponse::Forbidden(body)),
+                Self::NotFound(body) => Err(ErrorResponse::NotFound(body)),
             }
-            #[must_use]
-            pub(crate) const fn ok(body: types::AuthState) -> Self {
-                Self::Ok(body)
+        }
+        #[must_use]
+        pub(crate) const fn ok(body: types::AuthState) -> Self {
+            Self::Ok(body)
+        }
+        #[must_use]
+        pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
+            Self::BadRequest(body)
+        }
+        #[must_use]
+        pub(crate) const fn unauthorized(
+            body: UnauthorizedBody,
+            www_authenticate: String,
+        ) -> Self {
+            Self::Unauthorized {
+                body,
+                www_authenticate,
             }
-            #[must_use]
-            pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
-                Self::BadRequest(body)
-            }
-            #[must_use]
-            pub(crate) const fn unauthorized(
-                body: UnauthorizedBody,
-                www_authenticate: String,
-            ) -> Self {
-                Self::Unauthorized {
-                    body,
-                    www_authenticate,
-                }
-            }
-            #[must_use]
-            pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
-                Self::Forbidden(body)
-            }
-            #[must_use]
-            pub(crate) const fn not_found(body: NotFoundBody) -> Self {
-                Self::NotFound(body)
-            }
+        }
+        #[must_use]
+        pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
+            Self::Forbidden(body)
+        }
+        #[must_use]
+        pub(crate) const fn not_found(body: NotFoundBody) -> Self {
+            Self::NotFound(body)
         }
     }
     pub(crate) type BadRequestBody = super::responses::Error;
@@ -6559,7 +7451,7 @@ pub(crate) mod get_auth_by_header {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         Params,
         Security<A>,
         super::Operation,
@@ -6575,21 +7467,21 @@ pub(crate) mod get_auth_by_header {
             _ => None,
         }
     }
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { request: req, .. } = incoming;
+            let DecoderInput { request: req, .. } = incoming;
             Ok(Self {
-                x_apprise_config_id: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Config-ID")
-                        .map(__private::trimmed_header),
+                x_apprise_config_id: from_text(
+                    joined_header(req.headers(), "X-Apprise-Config-ID")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -6597,101 +7489,93 @@ pub(crate) mod get_auth_by_header {
             Ok(
                 match self {
                     Self::Ok(body) => {
-                        __private::body_response(
+                        body_response(
                             http::StatusCode::OK,
                             "application/json",
-                            __private::json_encode_unchecked(&body)?,
+                            json_encode_unchecked(&body)?,
                         )
                     }
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Forbidden(body) => {
-                        let mut r = __private::new_response(http::StatusCode::FORBIDDEN);
+                        let mut r = new_response(http::StatusCode::FORBIDDEN);
                         match body {
                             ForbiddenBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ForbiddenBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::NotFound(body) => {
-                        let mut r = __private::new_response(http::StatusCode::NOT_FOUND);
+                        let mut r = new_response(http::StatusCode::NOT_FOUND);
                         match body {
                             NotFoundBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             NotFoundBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -6703,7 +7587,11 @@ pub(crate) mod get_auth_by_header {
     }
 }
 pub(crate) mod set_auth_by_header {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, Incoming, Message, Serialization,
+        check_media, encode_header, from_text, joined_header, json_decode,
+        json_encode_unchecked, new_response, trimmed_header,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "set_auth_by_header";
@@ -6738,67 +7626,132 @@ pub(crate) mod set_auth_by_header {
             }
         }
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// Done
-            #[status(http::StatusCode::OK)]
-            Ok(OkBody),
-        }
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum ErrorResponse {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
-            /// Why the request failed
-            #[status(http::StatusCode::FORBIDDEN)]
-            Forbidden(ForbiddenBody),
-            /// Why the request failed
-            #[status(http::StatusCode::NOT_FOUND)]
-            NotFound(NotFoundBody),
-            /// Why the request failed
-            #[status(http::StatusCode::INTERNAL_SERVER_ERROR)]
-            InternalServerError(InternalServerErrorBody),
-        }
-        impl Response {
-            pub(crate) fn into_result(self) -> Result<OkBody, ErrorResponse> {
-                match self {
-                    Self::Ok(body) => Ok(body),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// Done
+        Ok(OkBody),
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(..) => f.write_str("status 200 (Ok)"),
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
                 }
             }
-            #[must_use]
-            pub(crate) const fn ok(body: OkBody) -> Self {
-                Self::Ok(body)
-            }
-            #[must_use]
-            pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
-                Self::BadRequest(body)
-            }
-            #[must_use]
-            pub(crate) const fn unauthorized(
-                body: UnauthorizedBody,
-                www_authenticate: String,
-            ) -> Self {
-                Self::Unauthorized {
-                    body,
-                    www_authenticate,
+        }
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
                 }
             }
-            #[must_use]
-            pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
-                Self::Forbidden(body)
+        }
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::BadRequest(..) => http::StatusCode::BAD_REQUEST,
+                Self::Unauthorized { .. } => http::StatusCode::UNAUTHORIZED,
+                Self::Forbidden(..) => http::StatusCode::FORBIDDEN,
+                Self::NotFound(..) => http::StatusCode::NOT_FOUND,
+                Self::InternalServerError(..) => http::StatusCode::INTERNAL_SERVER_ERROR,
             }
-            #[must_use]
-            pub(crate) const fn not_found(body: NotFoundBody) -> Self {
-                Self::NotFound(body)
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
             }
-            #[must_use]
-            pub(crate) const fn internal_server_error(body: InternalServerErrorBody) -> Self {
-                Self::InternalServerError(body)
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<OkBody, ErrorResponse> {
+            match self {
+                Self::Ok(body) => Ok(body),
+                Self::BadRequest(body) => Err(ErrorResponse::BadRequest(body)),
+                Self::Unauthorized { body, www_authenticate } => {
+                    Err(ErrorResponse::Unauthorized {
+                        body,
+                        www_authenticate,
+                    })
+                }
+                Self::Forbidden(body) => Err(ErrorResponse::Forbidden(body)),
+                Self::NotFound(body) => Err(ErrorResponse::NotFound(body)),
+                Self::InternalServerError(body) => {
+                    Err(ErrorResponse::InternalServerError(body))
+                }
             }
+        }
+        #[must_use]
+        pub(crate) const fn ok(body: OkBody) -> Self {
+            Self::Ok(body)
+        }
+        #[must_use]
+        pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
+            Self::BadRequest(body)
+        }
+        #[must_use]
+        pub(crate) const fn unauthorized(
+            body: UnauthorizedBody,
+            www_authenticate: String,
+        ) -> Self {
+            Self::Unauthorized {
+                body,
+                www_authenticate,
+            }
+        }
+        #[must_use]
+        pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
+            Self::Forbidden(body)
+        }
+        #[must_use]
+        pub(crate) const fn not_found(body: NotFoundBody) -> Self {
+            Self::NotFound(body)
+        }
+        #[must_use]
+        pub(crate) const fn internal_server_error(
+            body: InternalServerErrorBody,
+        ) -> Self {
+            Self::InternalServerError(body)
         }
     }
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -6833,7 +7786,7 @@ pub(crate) mod set_auth_by_header {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         Params,
         Security<A>,
         super::Operation,
@@ -6849,33 +7802,30 @@ pub(crate) mod set_auth_by_header {
             _ => None,
         }
     }
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { request: req, body, media, .. } = incoming;
-            __private::check_media(
-                __private::Message::content_type(req),
-                &["application/json"],
-            )?;
+            let DecoderInput { request: req, body, media, .. } = incoming;
+            check_media(Message::content_type(req), &["application/json"])?;
             Ok(Self {
-                x_apprise_config_id: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Config-ID")
-                        .map(__private::trimmed_header),
+                x_apprise_config_id: from_text(
+                    joined_header(req.headers(), "X-Apprise-Config-ID")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
                 body: if body.is_empty()
-                    && __private::Message::header(req, "content-type").is_none()
+                    && Message::header(req, "content-type").is_none()
                 {
                     None
                 } else {
-                    Some(__private::json_decode(None, &body)?)
+                    Some(json_decode(Incoming, &body)?)
                 },
                 media: Media::from_index(media),
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -6883,136 +7833,128 @@ pub(crate) mod set_auth_by_header {
             Ok(
                 match self {
                     Self::Ok(body) => {
-                        let mut r = __private::new_response(http::StatusCode::OK);
+                        let mut r = new_response(http::StatusCode::OK);
                         match body {
                             OkBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             OkBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Forbidden(body) => {
-                        let mut r = __private::new_response(http::StatusCode::FORBIDDEN);
+                        let mut r = new_response(http::StatusCode::FORBIDDEN);
                         match body {
                             ForbiddenBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ForbiddenBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::NotFound(body) => {
-                        let mut r = __private::new_response(http::StatusCode::NOT_FOUND);
+                        let mut r = new_response(http::StatusCode::NOT_FOUND);
                         match body {
                             NotFoundBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             NotFoundBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::InternalServerError(body) => {
-                        let mut r = __private::new_response(
+                        let mut r = new_response(
                             http::StatusCode::INTERNAL_SERVER_ERROR,
                         );
                         match body {
                             InternalServerErrorBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             InternalServerErrorBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -7024,7 +7966,11 @@ pub(crate) mod set_auth_by_header {
     }
 }
 pub(crate) mod delete_auth_by_header {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, Message, Serialization,
+        encode_header, from_text, joined_header, json_encode_unchecked, new_response,
+        trimmed_header,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "delete_auth_by_header";
@@ -7058,67 +8004,132 @@ pub(crate) mod delete_auth_by_header {
             }
         }
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// Done
-            #[status(http::StatusCode::OK)]
-            Ok(OkBody),
-        }
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum ErrorResponse {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
-            /// Why the request failed
-            #[status(http::StatusCode::FORBIDDEN)]
-            Forbidden(ForbiddenBody),
-            /// Why the request failed
-            #[status(http::StatusCode::NOT_FOUND)]
-            NotFound(NotFoundBody),
-            /// Why the request failed
-            #[status(http::StatusCode::INTERNAL_SERVER_ERROR)]
-            InternalServerError(InternalServerErrorBody),
-        }
-        impl Response {
-            pub(crate) fn into_result(self) -> Result<OkBody, ErrorResponse> {
-                match self {
-                    Self::Ok(body) => Ok(body),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// Done
+        Ok(OkBody),
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(..) => f.write_str("status 200 (Ok)"),
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
                 }
             }
-            #[must_use]
-            pub(crate) const fn ok(body: OkBody) -> Self {
-                Self::Ok(body)
-            }
-            #[must_use]
-            pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
-                Self::BadRequest(body)
-            }
-            #[must_use]
-            pub(crate) const fn unauthorized(
-                body: UnauthorizedBody,
-                www_authenticate: String,
-            ) -> Self {
-                Self::Unauthorized {
-                    body,
-                    www_authenticate,
+        }
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
                 }
             }
-            #[must_use]
-            pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
-                Self::Forbidden(body)
+        }
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::BadRequest(..) => http::StatusCode::BAD_REQUEST,
+                Self::Unauthorized { .. } => http::StatusCode::UNAUTHORIZED,
+                Self::Forbidden(..) => http::StatusCode::FORBIDDEN,
+                Self::NotFound(..) => http::StatusCode::NOT_FOUND,
+                Self::InternalServerError(..) => http::StatusCode::INTERNAL_SERVER_ERROR,
             }
-            #[must_use]
-            pub(crate) const fn not_found(body: NotFoundBody) -> Self {
-                Self::NotFound(body)
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
             }
-            #[must_use]
-            pub(crate) const fn internal_server_error(body: InternalServerErrorBody) -> Self {
-                Self::InternalServerError(body)
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<OkBody, ErrorResponse> {
+            match self {
+                Self::Ok(body) => Ok(body),
+                Self::BadRequest(body) => Err(ErrorResponse::BadRequest(body)),
+                Self::Unauthorized { body, www_authenticate } => {
+                    Err(ErrorResponse::Unauthorized {
+                        body,
+                        www_authenticate,
+                    })
+                }
+                Self::Forbidden(body) => Err(ErrorResponse::Forbidden(body)),
+                Self::NotFound(body) => Err(ErrorResponse::NotFound(body)),
+                Self::InternalServerError(body) => {
+                    Err(ErrorResponse::InternalServerError(body))
+                }
             }
+        }
+        #[must_use]
+        pub(crate) const fn ok(body: OkBody) -> Self {
+            Self::Ok(body)
+        }
+        #[must_use]
+        pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
+            Self::BadRequest(body)
+        }
+        #[must_use]
+        pub(crate) const fn unauthorized(
+            body: UnauthorizedBody,
+            www_authenticate: String,
+        ) -> Self {
+            Self::Unauthorized {
+                body,
+                www_authenticate,
+            }
+        }
+        #[must_use]
+        pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
+            Self::Forbidden(body)
+        }
+        #[must_use]
+        pub(crate) const fn not_found(body: NotFoundBody) -> Self {
+            Self::NotFound(body)
+        }
+        #[must_use]
+        pub(crate) const fn internal_server_error(
+            body: InternalServerErrorBody,
+        ) -> Self {
+            Self::InternalServerError(body)
         }
     }
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -7153,7 +8164,7 @@ pub(crate) mod delete_auth_by_header {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         Params,
         Security<A>,
         super::Operation,
@@ -7169,22 +8180,22 @@ pub(crate) mod delete_auth_by_header {
             _ => None,
         }
     }
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { request: req, media, .. } = incoming;
+            let DecoderInput { request: req, media, .. } = incoming;
             Ok(Self {
-                x_apprise_config_id: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Config-ID")
-                        .map(__private::trimmed_header),
+                x_apprise_config_id: from_text(
+                    joined_header(req.headers(), "X-Apprise-Config-ID")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
                 media: Media::from_index(media),
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -7192,136 +8203,128 @@ pub(crate) mod delete_auth_by_header {
             Ok(
                 match self {
                     Self::Ok(body) => {
-                        let mut r = __private::new_response(http::StatusCode::OK);
+                        let mut r = new_response(http::StatusCode::OK);
                         match body {
                             OkBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             OkBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Forbidden(body) => {
-                        let mut r = __private::new_response(http::StatusCode::FORBIDDEN);
+                        let mut r = new_response(http::StatusCode::FORBIDDEN);
                         match body {
                             ForbiddenBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ForbiddenBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::NotFound(body) => {
-                        let mut r = __private::new_response(http::StatusCode::NOT_FOUND);
+                        let mut r = new_response(http::StatusCode::NOT_FOUND);
                         match body {
                             NotFoundBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             NotFoundBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::InternalServerError(body) => {
-                        let mut r = __private::new_response(
+                        let mut r = new_response(
                             http::StatusCode::INTERNAL_SERVER_ERROR,
                         );
                         match body {
                             InternalServerErrorBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             InternalServerErrorBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -7333,22 +8336,30 @@ pub(crate) mod delete_auth_by_header {
     }
 }
 pub(crate) mod auth_current {
-    use ::honig::__private;
+    use ::honig::__private::{
+        EncodeResponse, Message, Serialization, encode_header, json_encode_unchecked,
+        new_response,
+    };
     use ::honig::http;
     pub(crate) const NAME: &str = "auth_current";
     pub(crate) const METHOD: &str = "GET";
     pub(crate) const PATH: &str = "/auth/@";
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+            }
         }
     }
+    impl std::error::Error for Response {}
     impl Response {
         #[must_use]
         pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
@@ -7389,7 +8400,7 @@ pub(crate) mod auth_current {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         (),
         Security<A>,
         super::Operation,
@@ -7405,7 +8416,7 @@ pub(crate) mod auth_current {
             _ => None,
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -7413,54 +8424,46 @@ pub(crate) mod auth_current {
             Ok(
                 match self {
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -7472,22 +8475,30 @@ pub(crate) mod auth_current {
     }
 }
 pub(crate) mod auth_current_post {
-    use ::honig::__private;
+    use ::honig::__private::{
+        EncodeResponse, Message, Serialization, encode_header, json_encode_unchecked,
+        new_response,
+    };
     use ::honig::http;
     pub(crate) const NAME: &str = "auth_current_post";
     pub(crate) const METHOD: &str = "POST";
     pub(crate) const PATH: &str = "/auth/@";
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+            }
         }
     }
+    impl std::error::Error for Response {}
     impl Response {
         #[must_use]
         pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
@@ -7528,7 +8539,7 @@ pub(crate) mod auth_current_post {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         (),
         Security<A>,
         super::Operation,
@@ -7544,7 +8555,7 @@ pub(crate) mod auth_current_post {
             _ => None,
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -7552,54 +8563,46 @@ pub(crate) mod auth_current_post {
             Ok(
                 match self {
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -7611,22 +8614,30 @@ pub(crate) mod auth_current_post {
     }
 }
 pub(crate) mod auth_current_delete {
-    use ::honig::__private;
+    use ::honig::__private::{
+        EncodeResponse, Message, Serialization, encode_header, json_encode_unchecked,
+        new_response,
+    };
     use ::honig::http;
     pub(crate) const NAME: &str = "auth_current_delete";
     pub(crate) const METHOD: &str = "DELETE";
     pub(crate) const PATH: &str = "/auth/@";
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+            }
         }
     }
+    impl std::error::Error for Response {}
     impl Response {
         #[must_use]
         pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
@@ -7667,7 +8678,7 @@ pub(crate) mod auth_current_delete {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         (),
         Security<A>,
         super::Operation,
@@ -7683,7 +8694,7 @@ pub(crate) mod auth_current_delete {
             _ => None,
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -7691,54 +8702,46 @@ pub(crate) mod auth_current_delete {
             Ok(
                 match self {
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -7751,7 +8754,11 @@ pub(crate) mod auth_current_delete {
 }
 /// The Config ID's login and access mode
 pub(crate) mod get_auth {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, JsonText, Message, Serialization,
+        Style, body_response, encode_header, from_text, joined_header,
+        json_encode_unchecked, new_response, path_param, trimmed_header,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "get_auth";
@@ -7764,61 +8771,112 @@ pub(crate) mod get_auth {
         /// The Config ID outside the URL (kept out of access logs). It wins over the one in the path; an empty one is ignored.
         pub(crate) x_apprise_config_id: Option<types::ConfigIdHeader>,
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// The login and access mode
-            #[status(http::StatusCode::OK)]
-            #[show_body]
-            Ok(types::AuthState),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// The login and access mode
+        Ok(types::AuthState),
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(body) => write!(f, "status 200 (Ok): {}", JsonText(body)),
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+            }
         }
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum ErrorResponse {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
-            /// Why the request failed
-            #[status(http::StatusCode::FORBIDDEN)]
-            Forbidden(ForbiddenBody),
-            /// Why the request failed
-            #[status(http::StatusCode::NOT_FOUND)]
-            NotFound(NotFoundBody),
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+            }
         }
-        impl Response {
-            pub(crate) fn into_result(self) -> Result<types::AuthState, ErrorResponse> {
-                match self {
-                    Self::Ok(body) => Ok(body),
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::BadRequest(..) => http::StatusCode::BAD_REQUEST,
+                Self::Unauthorized { .. } => http::StatusCode::UNAUTHORIZED,
+                Self::Forbidden(..) => http::StatusCode::FORBIDDEN,
+                Self::NotFound(..) => http::StatusCode::NOT_FOUND,
+            }
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
+            }
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<types::AuthState, ErrorResponse> {
+            match self {
+                Self::Ok(body) => Ok(body),
+                Self::BadRequest(body) => Err(ErrorResponse::BadRequest(body)),
+                Self::Unauthorized { body, www_authenticate } => {
+                    Err(ErrorResponse::Unauthorized {
+                        body,
+                        www_authenticate,
+                    })
                 }
+                Self::Forbidden(body) => Err(ErrorResponse::Forbidden(body)),
+                Self::NotFound(body) => Err(ErrorResponse::NotFound(body)),
             }
-            #[must_use]
-            pub(crate) const fn ok(body: types::AuthState) -> Self {
-                Self::Ok(body)
+        }
+        #[must_use]
+        pub(crate) const fn ok(body: types::AuthState) -> Self {
+            Self::Ok(body)
+        }
+        #[must_use]
+        pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
+            Self::BadRequest(body)
+        }
+        #[must_use]
+        pub(crate) const fn unauthorized(
+            body: UnauthorizedBody,
+            www_authenticate: String,
+        ) -> Self {
+            Self::Unauthorized {
+                body,
+                www_authenticate,
             }
-            #[must_use]
-            pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
-                Self::BadRequest(body)
-            }
-            #[must_use]
-            pub(crate) const fn unauthorized(
-                body: UnauthorizedBody,
-                www_authenticate: String,
-            ) -> Self {
-                Self::Unauthorized {
-                    body,
-                    www_authenticate,
-                }
-            }
-            #[must_use]
-            pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
-                Self::Forbidden(body)
-            }
-            #[must_use]
-            pub(crate) const fn not_found(body: NotFoundBody) -> Self {
-                Self::NotFound(body)
-            }
+        }
+        #[must_use]
+        pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
+            Self::Forbidden(body)
+        }
+        #[must_use]
+        pub(crate) const fn not_found(body: NotFoundBody) -> Self {
+            Self::NotFound(body)
         }
     }
     pub(crate) type BadRequestBody = super::responses::Error;
@@ -7847,7 +8905,7 @@ pub(crate) mod get_auth {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         Params,
         Security<A>,
         super::Operation,
@@ -7863,27 +8921,22 @@ pub(crate) mod get_auth {
             _ => None,
         }
     }
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { request: req, captures, .. } = incoming;
+            let DecoderInput { request: req, captures, .. } = incoming;
             Ok(Self {
-                key: __private::path_param(
-                    captures,
-                    0,
-                    __private::Style::Simple,
-                    "/path/key",
-                )?,
-                x_apprise_config_id: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Config-ID")
-                        .map(__private::trimmed_header),
+                key: path_param(captures, 0, Style::Simple, "/path/key")?,
+                x_apprise_config_id: from_text(
+                    joined_header(req.headers(), "X-Apprise-Config-ID")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -7891,101 +8944,93 @@ pub(crate) mod get_auth {
             Ok(
                 match self {
                     Self::Ok(body) => {
-                        __private::body_response(
+                        body_response(
                             http::StatusCode::OK,
                             "application/json",
-                            __private::json_encode_unchecked(&body)?,
+                            json_encode_unchecked(&body)?,
                         )
                     }
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Forbidden(body) => {
-                        let mut r = __private::new_response(http::StatusCode::FORBIDDEN);
+                        let mut r = new_response(http::StatusCode::FORBIDDEN);
                         match body {
                             ForbiddenBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ForbiddenBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::NotFound(body) => {
-                        let mut r = __private::new_response(http::StatusCode::NOT_FOUND);
+                        let mut r = new_response(http::StatusCode::NOT_FOUND);
                         match body {
                             NotFoundBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             NotFoundBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -7998,7 +9043,11 @@ pub(crate) mod get_auth {
 }
 /// Set the Config ID's login and access mode
 pub(crate) mod set_auth {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, Incoming, Message, Serialization,
+        Style, check_media, encode_header, from_text, joined_header, json_decode,
+        json_encode_unchecked, new_response, path_param, trimmed_header,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "set_auth";
@@ -8035,67 +9084,132 @@ pub(crate) mod set_auth {
             }
         }
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// Done
-            #[status(http::StatusCode::OK)]
-            Ok(OkBody),
-        }
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum ErrorResponse {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
-            /// Why the request failed
-            #[status(http::StatusCode::FORBIDDEN)]
-            Forbidden(ForbiddenBody),
-            /// Why the request failed
-            #[status(http::StatusCode::NOT_FOUND)]
-            NotFound(NotFoundBody),
-            /// Why the request failed
-            #[status(http::StatusCode::INTERNAL_SERVER_ERROR)]
-            InternalServerError(InternalServerErrorBody),
-        }
-        impl Response {
-            pub(crate) fn into_result(self) -> Result<OkBody, ErrorResponse> {
-                match self {
-                    Self::Ok(body) => Ok(body),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// Done
+        Ok(OkBody),
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(..) => f.write_str("status 200 (Ok)"),
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
                 }
             }
-            #[must_use]
-            pub(crate) const fn ok(body: OkBody) -> Self {
-                Self::Ok(body)
-            }
-            #[must_use]
-            pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
-                Self::BadRequest(body)
-            }
-            #[must_use]
-            pub(crate) const fn unauthorized(
-                body: UnauthorizedBody,
-                www_authenticate: String,
-            ) -> Self {
-                Self::Unauthorized {
-                    body,
-                    www_authenticate,
+        }
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
                 }
             }
-            #[must_use]
-            pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
-                Self::Forbidden(body)
+        }
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::BadRequest(..) => http::StatusCode::BAD_REQUEST,
+                Self::Unauthorized { .. } => http::StatusCode::UNAUTHORIZED,
+                Self::Forbidden(..) => http::StatusCode::FORBIDDEN,
+                Self::NotFound(..) => http::StatusCode::NOT_FOUND,
+                Self::InternalServerError(..) => http::StatusCode::INTERNAL_SERVER_ERROR,
             }
-            #[must_use]
-            pub(crate) const fn not_found(body: NotFoundBody) -> Self {
-                Self::NotFound(body)
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
             }
-            #[must_use]
-            pub(crate) const fn internal_server_error(body: InternalServerErrorBody) -> Self {
-                Self::InternalServerError(body)
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<OkBody, ErrorResponse> {
+            match self {
+                Self::Ok(body) => Ok(body),
+                Self::BadRequest(body) => Err(ErrorResponse::BadRequest(body)),
+                Self::Unauthorized { body, www_authenticate } => {
+                    Err(ErrorResponse::Unauthorized {
+                        body,
+                        www_authenticate,
+                    })
+                }
+                Self::Forbidden(body) => Err(ErrorResponse::Forbidden(body)),
+                Self::NotFound(body) => Err(ErrorResponse::NotFound(body)),
+                Self::InternalServerError(body) => {
+                    Err(ErrorResponse::InternalServerError(body))
+                }
             }
+        }
+        #[must_use]
+        pub(crate) const fn ok(body: OkBody) -> Self {
+            Self::Ok(body)
+        }
+        #[must_use]
+        pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
+            Self::BadRequest(body)
+        }
+        #[must_use]
+        pub(crate) const fn unauthorized(
+            body: UnauthorizedBody,
+            www_authenticate: String,
+        ) -> Self {
+            Self::Unauthorized {
+                body,
+                www_authenticate,
+            }
+        }
+        #[must_use]
+        pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
+            Self::Forbidden(body)
+        }
+        #[must_use]
+        pub(crate) const fn not_found(body: NotFoundBody) -> Self {
+            Self::NotFound(body)
+        }
+        #[must_use]
+        pub(crate) const fn internal_server_error(
+            body: InternalServerErrorBody,
+        ) -> Self {
+            Self::InternalServerError(body)
         }
     }
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -8130,7 +9244,7 @@ pub(crate) mod set_auth {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         Params,
         Security<A>,
         super::Operation,
@@ -8146,39 +9260,31 @@ pub(crate) mod set_auth {
             _ => None,
         }
     }
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { request: req, captures, body, media, .. } = incoming;
-            __private::check_media(
-                __private::Message::content_type(req),
-                &["application/json"],
-            )?;
+            let DecoderInput { request: req, captures, body, media, .. } = incoming;
+            check_media(Message::content_type(req), &["application/json"])?;
             Ok(Self {
-                key: __private::path_param(
-                    captures,
-                    0,
-                    __private::Style::Simple,
-                    "/path/key",
-                )?,
-                x_apprise_config_id: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Config-ID")
-                        .map(__private::trimmed_header),
+                key: path_param(captures, 0, Style::Simple, "/path/key")?,
+                x_apprise_config_id: from_text(
+                    joined_header(req.headers(), "X-Apprise-Config-ID")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
                 body: if body.is_empty()
-                    && __private::Message::header(req, "content-type").is_none()
+                    && Message::header(req, "content-type").is_none()
                 {
                     None
                 } else {
-                    Some(__private::json_decode(None, &body)?)
+                    Some(json_decode(Incoming, &body)?)
                 },
                 media: Media::from_index(media),
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -8186,136 +9292,128 @@ pub(crate) mod set_auth {
             Ok(
                 match self {
                     Self::Ok(body) => {
-                        let mut r = __private::new_response(http::StatusCode::OK);
+                        let mut r = new_response(http::StatusCode::OK);
                         match body {
                             OkBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             OkBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Forbidden(body) => {
-                        let mut r = __private::new_response(http::StatusCode::FORBIDDEN);
+                        let mut r = new_response(http::StatusCode::FORBIDDEN);
                         match body {
                             ForbiddenBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ForbiddenBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::NotFound(body) => {
-                        let mut r = __private::new_response(http::StatusCode::NOT_FOUND);
+                        let mut r = new_response(http::StatusCode::NOT_FOUND);
                         match body {
                             NotFoundBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             NotFoundBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::InternalServerError(body) => {
-                        let mut r = __private::new_response(
+                        let mut r = new_response(
                             http::StatusCode::INTERNAL_SERVER_ERROR,
                         );
                         match body {
                             InternalServerErrorBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             InternalServerErrorBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -8328,7 +9426,11 @@ pub(crate) mod set_auth {
 }
 /// Remove the Config ID's login
 pub(crate) mod delete_auth {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, Message, Serialization, Style,
+        encode_header, from_text, joined_header, json_encode_unchecked, new_response,
+        path_param, trimmed_header,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "delete_auth";
@@ -8364,67 +9466,132 @@ pub(crate) mod delete_auth {
             }
         }
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// Done
-            #[status(http::StatusCode::OK)]
-            Ok(OkBody),
-        }
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum ErrorResponse {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
-            /// Why the request failed
-            #[status(http::StatusCode::FORBIDDEN)]
-            Forbidden(ForbiddenBody),
-            /// Why the request failed
-            #[status(http::StatusCode::NOT_FOUND)]
-            NotFound(NotFoundBody),
-            /// Why the request failed
-            #[status(http::StatusCode::INTERNAL_SERVER_ERROR)]
-            InternalServerError(InternalServerErrorBody),
-        }
-        impl Response {
-            pub(crate) fn into_result(self) -> Result<OkBody, ErrorResponse> {
-                match self {
-                    Self::Ok(body) => Ok(body),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// Done
+        Ok(OkBody),
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(..) => f.write_str("status 200 (Ok)"),
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
                 }
             }
-            #[must_use]
-            pub(crate) const fn ok(body: OkBody) -> Self {
-                Self::Ok(body)
-            }
-            #[must_use]
-            pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
-                Self::BadRequest(body)
-            }
-            #[must_use]
-            pub(crate) const fn unauthorized(
-                body: UnauthorizedBody,
-                www_authenticate: String,
-            ) -> Self {
-                Self::Unauthorized {
-                    body,
-                    www_authenticate,
+        }
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// Why the request failed
+        InternalServerError(InternalServerErrorBody),
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::InternalServerError(..) => {
+                    f.write_str("status 500 (InternalServerError)")
                 }
             }
-            #[must_use]
-            pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
-                Self::Forbidden(body)
+        }
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::BadRequest(..) => http::StatusCode::BAD_REQUEST,
+                Self::Unauthorized { .. } => http::StatusCode::UNAUTHORIZED,
+                Self::Forbidden(..) => http::StatusCode::FORBIDDEN,
+                Self::NotFound(..) => http::StatusCode::NOT_FOUND,
+                Self::InternalServerError(..) => http::StatusCode::INTERNAL_SERVER_ERROR,
             }
-            #[must_use]
-            pub(crate) const fn not_found(body: NotFoundBody) -> Self {
-                Self::NotFound(body)
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
             }
-            #[must_use]
-            pub(crate) const fn internal_server_error(body: InternalServerErrorBody) -> Self {
-                Self::InternalServerError(body)
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<OkBody, ErrorResponse> {
+            match self {
+                Self::Ok(body) => Ok(body),
+                Self::BadRequest(body) => Err(ErrorResponse::BadRequest(body)),
+                Self::Unauthorized { body, www_authenticate } => {
+                    Err(ErrorResponse::Unauthorized {
+                        body,
+                        www_authenticate,
+                    })
+                }
+                Self::Forbidden(body) => Err(ErrorResponse::Forbidden(body)),
+                Self::NotFound(body) => Err(ErrorResponse::NotFound(body)),
+                Self::InternalServerError(body) => {
+                    Err(ErrorResponse::InternalServerError(body))
+                }
             }
+        }
+        #[must_use]
+        pub(crate) const fn ok(body: OkBody) -> Self {
+            Self::Ok(body)
+        }
+        #[must_use]
+        pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
+            Self::BadRequest(body)
+        }
+        #[must_use]
+        pub(crate) const fn unauthorized(
+            body: UnauthorizedBody,
+            www_authenticate: String,
+        ) -> Self {
+            Self::Unauthorized {
+                body,
+                www_authenticate,
+            }
+        }
+        #[must_use]
+        pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
+            Self::Forbidden(body)
+        }
+        #[must_use]
+        pub(crate) const fn not_found(body: NotFoundBody) -> Self {
+            Self::NotFound(body)
+        }
+        #[must_use]
+        pub(crate) const fn internal_server_error(
+            body: InternalServerErrorBody,
+        ) -> Self {
+            Self::InternalServerError(body)
         }
     }
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -8459,7 +9626,7 @@ pub(crate) mod delete_auth {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         Params,
         Security<A>,
         super::Operation,
@@ -8475,28 +9642,23 @@ pub(crate) mod delete_auth {
             _ => None,
         }
     }
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { request: req, captures, media, .. } = incoming;
+            let DecoderInput { request: req, captures, media, .. } = incoming;
             Ok(Self {
-                key: __private::path_param(
-                    captures,
-                    0,
-                    __private::Style::Simple,
-                    "/path/key",
-                )?,
-                x_apprise_config_id: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Config-ID")
-                        .map(__private::trimmed_header),
+                key: path_param(captures, 0, Style::Simple, "/path/key")?,
+                x_apprise_config_id: from_text(
+                    joined_header(req.headers(), "X-Apprise-Config-ID")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
                 media: Media::from_index(media),
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -8504,136 +9666,128 @@ pub(crate) mod delete_auth {
             Ok(
                 match self {
                     Self::Ok(body) => {
-                        let mut r = __private::new_response(http::StatusCode::OK);
+                        let mut r = new_response(http::StatusCode::OK);
                         match body {
                             OkBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             OkBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Forbidden(body) => {
-                        let mut r = __private::new_response(http::StatusCode::FORBIDDEN);
+                        let mut r = new_response(http::StatusCode::FORBIDDEN);
                         match body {
                             ForbiddenBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ForbiddenBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::NotFound(body) => {
-                        let mut r = __private::new_response(http::StatusCode::NOT_FOUND);
+                        let mut r = new_response(http::StatusCode::NOT_FOUND);
                         match body {
                             NotFoundBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             NotFoundBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::InternalServerError(body) => {
-                        let mut r = __private::new_response(
+                        let mut r = new_response(
                             http::StatusCode::INTERNAL_SERVER_ERROR,
                         );
                         match body {
                             InternalServerErrorBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             InternalServerErrorBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
@@ -8645,7 +9799,11 @@ pub(crate) mod delete_auth {
     }
 }
 pub(crate) mod json_urls_by_header {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, JsonText, Message, Serialization,
+        body_response, encode_header, from_text, joined_header, json_encode_unchecked,
+        new_response, query_text, trimmed_header,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "json_urls_by_header";
@@ -8660,72 +9818,133 @@ pub(crate) mod json_urls_by_header {
         /// Tag expression the URLs must match
         pub(crate) tag: Option<String>,
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// The URLs
-            #[status(http::StatusCode::OK)]
-            #[show_body]
-            Ok(types::JsonUrls),
-            /// Nothing is stored under this Config ID
-            #[status(http::StatusCode::NO_CONTENT)]
-            NoContent,
-        }
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum ErrorResponse {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
-            /// Why the request failed
-            #[status(http::StatusCode::FORBIDDEN)]
-            Forbidden(ForbiddenBody),
-            /// Why the request failed
-            #[status(http::StatusCode::NOT_FOUND)]
-            NotFound(NotFoundBody),
-            /// The configuration could not be read
-            #[status(http::StatusCode::INTERNAL_SERVER_ERROR)]
-            #[show_body]
-            InternalServerError(types::JsonUrls),
-        }
-        impl Response {
-            pub(crate) fn into_result(self) -> Result<Self, ErrorResponse> {
-                match self {
-                    success @ (Self::Ok(..) | Self::NoContent) => Ok(success),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// The URLs
+        Ok(types::JsonUrls),
+        /// Nothing is stored under this Config ID
+        NoContent,
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// The configuration could not be read
+        InternalServerError(types::JsonUrls),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(body) => write!(f, "status 200 (Ok): {}", JsonText(body)),
+                Self::NoContent => f.write_str("status 204 (NoContent)"),
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::InternalServerError(body) => {
+                    write!(f, "status 500 (InternalServerError): {}", JsonText(body))
                 }
             }
-            #[must_use]
-            pub(crate) const fn ok(body: types::JsonUrls) -> Self {
-                Self::Ok(body)
-            }
-            #[must_use]
-            pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
-                Self::BadRequest(body)
-            }
-            #[must_use]
-            pub(crate) const fn unauthorized(
-                body: UnauthorizedBody,
-                www_authenticate: String,
-            ) -> Self {
-                Self::Unauthorized {
-                    body,
-                    www_authenticate,
+        }
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// The configuration could not be read
+        InternalServerError(types::JsonUrls),
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::InternalServerError(body) => {
+                    write!(f, "status 500 (InternalServerError): {}", JsonText(body))
                 }
             }
-            #[must_use]
-            pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
-                Self::Forbidden(body)
+        }
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::BadRequest(..) => http::StatusCode::BAD_REQUEST,
+                Self::Unauthorized { .. } => http::StatusCode::UNAUTHORIZED,
+                Self::Forbidden(..) => http::StatusCode::FORBIDDEN,
+                Self::NotFound(..) => http::StatusCode::NOT_FOUND,
+                Self::InternalServerError(..) => http::StatusCode::INTERNAL_SERVER_ERROR,
             }
-            #[must_use]
-            pub(crate) const fn not_found(body: NotFoundBody) -> Self {
-                Self::NotFound(body)
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
             }
-            #[must_use]
-            pub(crate) const fn internal_server_error(body: types::JsonUrls) -> Self {
-                Self::InternalServerError(body)
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<Self, ErrorResponse> {
+            match self {
+                success @ (Self::Ok(..) | Self::NoContent) => Ok(success),
+                Self::BadRequest(body) => Err(ErrorResponse::BadRequest(body)),
+                Self::Unauthorized { body, www_authenticate } => {
+                    Err(ErrorResponse::Unauthorized {
+                        body,
+                        www_authenticate,
+                    })
+                }
+                Self::Forbidden(body) => Err(ErrorResponse::Forbidden(body)),
+                Self::NotFound(body) => Err(ErrorResponse::NotFound(body)),
+                Self::InternalServerError(body) => {
+                    Err(ErrorResponse::InternalServerError(body))
+                }
             }
+        }
+        #[must_use]
+        pub(crate) const fn ok(body: types::JsonUrls) -> Self {
+            Self::Ok(body)
+        }
+        #[must_use]
+        pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
+            Self::BadRequest(body)
+        }
+        #[must_use]
+        pub(crate) const fn unauthorized(
+            body: UnauthorizedBody,
+            www_authenticate: String,
+        ) -> Self {
+            Self::Unauthorized {
+                body,
+                www_authenticate,
+            }
+        }
+        #[must_use]
+        pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
+            Self::Forbidden(body)
+        }
+        #[must_use]
+        pub(crate) const fn not_found(body: NotFoundBody) -> Self {
+            Self::NotFound(body)
+        }
+        #[must_use]
+        pub(crate) const fn internal_server_error(body: types::JsonUrls) -> Self {
+            Self::InternalServerError(body)
         }
     }
     pub(crate) type BadRequestBody = super::responses::Error;
@@ -8754,7 +9973,7 @@ pub(crate) mod json_urls_by_header {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         Params,
         Security<A>,
         super::Operation,
@@ -8770,29 +9989,25 @@ pub(crate) mod json_urls_by_header {
             _ => None,
         }
     }
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { request: req, query, .. } = incoming;
+            let DecoderInput { request: req, query, .. } = incoming;
             Ok(Self {
-                x_apprise_config_id: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Config-ID")
-                        .map(__private::trimmed_header),
+                x_apprise_config_id: from_text(
+                    joined_header(req.headers(), "X-Apprise-Config-ID")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
-                privacy: __private::from_text(
-                    __private::query_text(query, "privacy", "/query/privacy")?,
-                    "/query/privacy",
-                )?,
-                tag: __private::from_text(
-                    __private::query_text(query, "tag", "/query/tag")?,
-                    "/query/tag",
-                )?,
+                privacy: query_text(query, "privacy", "/query/privacy")
+                    .and_then(|text| from_text(text, "/query/privacy"))?,
+                tag: query_text(query, "tag", "/query/tag")
+                    .and_then(|text| from_text(text, "/query/tag"))?,
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -8800,114 +10015,104 @@ pub(crate) mod json_urls_by_header {
             Ok(
                 match self {
                     Self::Ok(body) => {
-                        __private::body_response(
+                        body_response(
                             http::StatusCode::OK,
                             "application/json",
-                            __private::json_encode_unchecked(&body)?,
+                            json_encode_unchecked(&body)?,
                         )
                     }
-                    Self::NoContent => {
-                        __private::new_response(http::StatusCode::NO_CONTENT)
-                    }
+                    Self::NoContent => new_response(http::StatusCode::NO_CONTENT),
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Forbidden(body) => {
-                        let mut r = __private::new_response(http::StatusCode::FORBIDDEN);
+                        let mut r = new_response(http::StatusCode::FORBIDDEN);
                         match body {
                             ForbiddenBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ForbiddenBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::NotFound(body) => {
-                        let mut r = __private::new_response(http::StatusCode::NOT_FOUND);
+                        let mut r = new_response(http::StatusCode::NOT_FOUND);
                         match body {
                             NotFoundBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             NotFoundBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::InternalServerError(body) => {
-                        __private::body_response(
+                        body_response(
                             http::StatusCode::INTERNAL_SERVER_ERROR,
                             "application/json",
-                            __private::json_encode_unchecked(&body)?,
+                            json_encode_unchecked(&body)?,
                         )
                     }
                 },
@@ -8917,7 +10122,11 @@ pub(crate) mod json_urls_by_header {
 }
 /// The stored URLs, their tags and template names
 pub(crate) mod json_urls {
-    use ::honig::__private;
+    use ::honig::__private::{
+        DecodeRequest, DecoderInput, EncodeResponse, JsonText, Message, Serialization,
+        Style, body_response, encode_header, from_text, joined_header,
+        json_encode_unchecked, new_response, path_param, query_text, trimmed_header,
+    };
     use ::honig::http;
     use super::super::types;
     pub(crate) const NAME: &str = "json_urls";
@@ -8934,72 +10143,133 @@ pub(crate) mod json_urls {
         /// Tag expression the URLs must match
         pub(crate) tag: Option<String>,
     }
-    ::honig::responses! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum Response {
-            /// The URLs
-            #[status(http::StatusCode::OK)]
-            #[show_body]
-            Ok(types::JsonUrls),
-            /// Nothing is stored under this Config ID
-            #[status(http::StatusCode::NO_CONTENT)]
-            NoContent,
-        }
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub(crate) enum ErrorResponse {
-            /// Why the request failed
-            #[status(http::StatusCode::BAD_REQUEST)]
-            BadRequest(BadRequestBody),
-            /// Credentials are missing or wrong
-            #[status(http::StatusCode::UNAUTHORIZED)]
-            Unauthorized { body: UnauthorizedBody, www_authenticate: String },
-            /// Why the request failed
-            #[status(http::StatusCode::FORBIDDEN)]
-            Forbidden(ForbiddenBody),
-            /// Why the request failed
-            #[status(http::StatusCode::NOT_FOUND)]
-            NotFound(NotFoundBody),
-            /// The configuration could not be read
-            #[status(http::StatusCode::INTERNAL_SERVER_ERROR)]
-            #[show_body]
-            InternalServerError(types::JsonUrls),
-        }
-        impl Response {
-            pub(crate) fn into_result(self) -> Result<Self, ErrorResponse> {
-                match self {
-                    success @ (Self::Ok(..) | Self::NoContent) => Ok(success),
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum Response {
+        /// The URLs
+        Ok(types::JsonUrls),
+        /// Nothing is stored under this Config ID
+        NoContent,
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// The configuration could not be read
+        InternalServerError(types::JsonUrls),
+    }
+    impl std::fmt::Display for Response {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Ok(body) => write!(f, "status 200 (Ok): {}", JsonText(body)),
+                Self::NoContent => f.write_str("status 204 (NoContent)"),
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::InternalServerError(body) => {
+                    write!(f, "status 500 (InternalServerError): {}", JsonText(body))
                 }
             }
-            #[must_use]
-            pub(crate) const fn ok(body: types::JsonUrls) -> Self {
-                Self::Ok(body)
-            }
-            #[must_use]
-            pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
-                Self::BadRequest(body)
-            }
-            #[must_use]
-            pub(crate) const fn unauthorized(
-                body: UnauthorizedBody,
-                www_authenticate: String,
-            ) -> Self {
-                Self::Unauthorized {
-                    body,
-                    www_authenticate,
+        }
+    }
+    impl std::error::Error for Response {}
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) enum ErrorResponse {
+        /// Why the request failed
+        BadRequest(BadRequestBody),
+        /// Credentials are missing or wrong
+        Unauthorized { body: UnauthorizedBody, www_authenticate: String },
+        /// Why the request failed
+        Forbidden(ForbiddenBody),
+        /// Why the request failed
+        NotFound(NotFoundBody),
+        /// The configuration could not be read
+        InternalServerError(types::JsonUrls),
+    }
+    impl std::fmt::Display for ErrorResponse {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
+                Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
+                Self::Forbidden(..) => f.write_str("status 403 (Forbidden)"),
+                Self::NotFound(..) => f.write_str("status 404 (NotFound)"),
+                Self::InternalServerError(body) => {
+                    write!(f, "status 500 (InternalServerError): {}", JsonText(body))
                 }
             }
-            #[must_use]
-            pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
-                Self::Forbidden(body)
+        }
+    }
+    impl std::error::Error for ErrorResponse {}
+    impl ErrorResponse {
+        #[must_use]
+        pub(crate) fn status(&self) -> http::StatusCode {
+            match self {
+                Self::BadRequest(..) => http::StatusCode::BAD_REQUEST,
+                Self::Unauthorized { .. } => http::StatusCode::UNAUTHORIZED,
+                Self::Forbidden(..) => http::StatusCode::FORBIDDEN,
+                Self::NotFound(..) => http::StatusCode::NOT_FOUND,
+                Self::InternalServerError(..) => http::StatusCode::INTERNAL_SERVER_ERROR,
             }
-            #[must_use]
-            pub(crate) const fn not_found(body: NotFoundBody) -> Self {
-                Self::NotFound(body)
+        }
+    }
+    impl From<ErrorResponse> for ::honig::ClientError {
+        fn from(e: ErrorResponse) -> Self {
+            Self::ErrorResponse {
+                status: e.status(),
+                response: Box::new(e),
             }
-            #[must_use]
-            pub(crate) const fn internal_server_error(body: types::JsonUrls) -> Self {
-                Self::InternalServerError(body)
+        }
+    }
+    impl Response {
+        pub(crate) fn into_result(self) -> Result<Self, ErrorResponse> {
+            match self {
+                success @ (Self::Ok(..) | Self::NoContent) => Ok(success),
+                Self::BadRequest(body) => Err(ErrorResponse::BadRequest(body)),
+                Self::Unauthorized { body, www_authenticate } => {
+                    Err(ErrorResponse::Unauthorized {
+                        body,
+                        www_authenticate,
+                    })
+                }
+                Self::Forbidden(body) => Err(ErrorResponse::Forbidden(body)),
+                Self::NotFound(body) => Err(ErrorResponse::NotFound(body)),
+                Self::InternalServerError(body) => {
+                    Err(ErrorResponse::InternalServerError(body))
+                }
             }
+        }
+        #[must_use]
+        pub(crate) const fn ok(body: types::JsonUrls) -> Self {
+            Self::Ok(body)
+        }
+        #[must_use]
+        pub(crate) const fn bad_request(body: BadRequestBody) -> Self {
+            Self::BadRequest(body)
+        }
+        #[must_use]
+        pub(crate) const fn unauthorized(
+            body: UnauthorizedBody,
+            www_authenticate: String,
+        ) -> Self {
+            Self::Unauthorized {
+                body,
+                www_authenticate,
+            }
+        }
+        #[must_use]
+        pub(crate) const fn forbidden(body: ForbiddenBody) -> Self {
+            Self::Forbidden(body)
+        }
+        #[must_use]
+        pub(crate) const fn not_found(body: NotFoundBody) -> Self {
+            Self::NotFound(body)
+        }
+        #[must_use]
+        pub(crate) const fn internal_server_error(body: types::JsonUrls) -> Self {
+            Self::InternalServerError(body)
         }
     }
     pub(crate) type BadRequestBody = super::responses::Error;
@@ -9028,7 +10298,7 @@ pub(crate) mod json_urls {
             )
         }
     }
-    pub(crate) type HandlerRequest<A> = ::honig::HandlerRequest<
+    pub(crate) type Request<A> = ::honig::HandlerRequest<
         Params,
         Security<A>,
         super::Operation,
@@ -9044,35 +10314,26 @@ pub(crate) mod json_urls {
             _ => None,
         }
     }
-    impl __private::DecodeRequest for Params {
+    impl DecodeRequest for Params {
         fn decode_request(
-            incoming: __private::DecoderInput<'_>,
+            incoming: DecoderInput<'_>,
         ) -> Result<Self, ::honig::Rejection> {
-            let __private::DecoderInput { request: req, captures, query, .. } = incoming;
+            let DecoderInput { request: req, captures, query, .. } = incoming;
             Ok(Self {
-                key: __private::path_param(
-                    captures,
-                    0,
-                    __private::Style::Simple,
-                    "/path/key",
-                )?,
-                x_apprise_config_id: __private::from_text(
-                    __private::joined_header(req.headers(), "X-Apprise-Config-ID")
-                        .map(__private::trimmed_header),
+                key: path_param(captures, 0, Style::Simple, "/path/key")?,
+                x_apprise_config_id: from_text(
+                    joined_header(req.headers(), "X-Apprise-Config-ID")
+                        .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
-                privacy: __private::from_text(
-                    __private::query_text(query, "privacy", "/query/privacy")?,
-                    "/query/privacy",
-                )?,
-                tag: __private::from_text(
-                    __private::query_text(query, "tag", "/query/tag")?,
-                    "/query/tag",
-                )?,
+                privacy: query_text(query, "privacy", "/query/privacy")
+                    .and_then(|text| from_text(text, "/query/privacy"))?,
+                tag: query_text(query, "tag", "/query/tag")
+                    .and_then(|text| from_text(text, "/query/tag"))?,
             })
         }
     }
-    impl __private::EncodeResponse for Response {
+    impl EncodeResponse for Response {
         fn encode_response(
             self,
             _: usize,
@@ -9080,114 +10341,104 @@ pub(crate) mod json_urls {
             Ok(
                 match self {
                     Self::Ok(body) => {
-                        __private::body_response(
+                        body_response(
                             http::StatusCode::OK,
                             "application/json",
-                            __private::json_encode_unchecked(&body)?,
+                            json_encode_unchecked(&body)?,
                         )
                     }
-                    Self::NoContent => {
-                        __private::new_response(http::StatusCode::NO_CONTENT)
-                    }
+                    Self::NoContent => new_response(http::StatusCode::NO_CONTENT),
                     Self::BadRequest(body) => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::BAD_REQUEST,
-                        );
+                        let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
                             BadRequestBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             BadRequestBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Unauthorized { body, www_authenticate } => {
-                        let mut r = __private::new_response(
-                            http::StatusCode::UNAUTHORIZED,
-                        );
-                        if let Some(h) = __private::encode_header(
+                        let mut r = new_response(http::StatusCode::UNAUTHORIZED);
+                        if let Some(h) = encode_header(
                             &www_authenticate,
-                            __private::Serialization::SIMPLE,
+                            Serialization::SIMPLE,
                         )? {
-                            __private::Message::set_header(
-                                &mut r,
-                                "WWW-Authenticate",
-                                h,
-                            )?;
+                            Message::set_header(&mut r, "WWW-Authenticate", h)?;
                         }
                         match body {
                             UnauthorizedBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             UnauthorizedBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::Forbidden(body) => {
-                        let mut r = __private::new_response(http::StatusCode::FORBIDDEN);
+                        let mut r = new_response(http::StatusCode::FORBIDDEN);
                         match body {
                             ForbiddenBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             ForbiddenBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::NotFound(body) => {
-                        let mut r = __private::new_response(http::StatusCode::NOT_FOUND);
+                        let mut r = new_response(http::StatusCode::NOT_FOUND);
                         match body {
                             NotFoundBody::Plain(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "text/plain",
                                     String::into_bytes(b),
                                 );
                             }
                             NotFoundBody::Json(b) => {
-                                __private::Message::set_body(
+                                Message::set_body(
                                     &mut r,
                                     "application/json",
-                                    __private::json_encode_unchecked(&b)?,
+                                    json_encode_unchecked(&b)?,
                                 );
                             }
                         }
                         r
                     }
                     Self::InternalServerError(body) => {
-                        __private::body_response(
+                        body_response(
                             http::StatusCode::INTERNAL_SERVER_ERROR,
                             "application/json",
-                            __private::json_encode_unchecked(&body)?,
+                            json_encode_unchecked(&body)?,
                         )
                     }
                 },

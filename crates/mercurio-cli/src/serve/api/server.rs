@@ -3,7 +3,11 @@
     dead_code,
     reason = "a binary serves part of the API: its webhooks and callbacks may go unused"
 )]
-use ::honig::__private;
+use ::honig::__private::{
+    self, Arrived, BoxFuture, Call, HIDDEN, Node, OperationSpec, Operations, Routed,
+    Sealed, Spans, Verdict, allowed_methods, find_method, node, normalize_path,
+    not_implemented, refuse,
+};
 use super::operations as ops;
 use ::honig::ApiError;
 use std::future::Future;
@@ -21,263 +25,263 @@ pub(crate) trait Api: Send + Sync + Sized + 'static {
     /// Health check
     fn status(
         &self,
-        req: ops::status::HandlerRequest<Self>,
+        req: ops::status::Request<Self>,
     ) -> impl Future<Output = Result<ops::status::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// The current Config ID, which an API call never has
     fn status_current(
         &self,
-        req: ops::status_current::HandlerRequest<Self>,
+        req: ops::status_current::Request<Self>,
     ) -> impl Future<Output = Result<ops::status_current::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// Health check after the Config ID's own login
     fn status_key(
         &self,
-        req: ops::status_key::HandlerRequest<Self>,
+        req: ops::status_key::Request<Self>,
     ) -> impl Future<Output = Result<ops::status_key::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// Supported services
     fn details(
         &self,
-        req: ops::details::HandlerRequest<Self>,
+        req: ops::details::Request<Self>,
     ) -> impl Future<Output = Result<ops::details::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// Request counters, Prometheus text format
     fn metrics(
         &self,
-        req: ops::metrics::HandlerRequest<Self>,
+        req: ops::metrics::Request<Self>,
     ) -> impl Future<Output = Result<ops::metrics::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// Without `urls`, an `X-Apprise-Config-ID` header sends through that stored configuration instead, as apprise-api v2 clients expect; without either, `APPRISE_STATELESS_URLS` when it is set.
     fn notify_stateless(
         &self,
-        req: ops::notify_stateless::HandlerRequest<Self>,
+        req: ops::notify_stateless::Request<Self>,
     ) -> impl Future<Output = Result<ops::notify_stateless::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// Send through the stored configuration
     fn notify(
         &self,
-        req: ops::notify::HandlerRequest<Self>,
+        req: ops::notify::Request<Self>,
     ) -> impl Future<Output = Result<ops::notify::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// The stored Config IDs (simple storage mode, administrator)
     fn list_configs(
         &self,
-        req: ops::list_configs::HandlerRequest<Self>,
+        req: ops::list_configs::Request<Self>,
     ) -> impl Future<Output = Result<ops::list_configs::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// The current Config ID, which an API call never has
     fn config_current(
         &self,
-        req: ops::config_current::HandlerRequest<Self>,
+        req: ops::config_current::Request<Self>,
     ) -> impl Future<Output = Result<ops::config_current::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// The current Config ID, which an API call never has
     fn config_current_post(
         &self,
-        req: ops::config_current_post::HandlerRequest<Self>,
+        req: ops::config_current_post::Request<Self>,
     ) -> impl Future<
         Output = Result<ops::config_current_post::Response, ApiError>,
     > + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// The stored configuration (as `/get/{key}`)
     fn config_alias(
         &self,
-        req: ops::config_alias::HandlerRequest<Self>,
+        req: ops::config_alias::Request<Self>,
     ) -> impl Future<Output = Result<ops::config_alias::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// The configuration stored under `X-Apprise-Config-ID`
     fn get_config_by_header(
         &self,
-        req: ops::get_config_by_header::HandlerRequest<Self>,
+        req: ops::get_config_by_header::Request<Self>,
     ) -> impl Future<
         Output = Result<ops::get_config_by_header::Response, ApiError>,
     > + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// The stored configuration
     fn get_config(
         &self,
-        req: ops::get_config::HandlerRequest<Self>,
+        req: ops::get_config::Request<Self>,
     ) -> impl Future<Output = Result<ops::get_config::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// Store a configuration under `X-Apprise-Config-ID`
     fn add_config_by_header(
         &self,
-        req: ops::add_config_by_header::HandlerRequest<Self>,
+        req: ops::add_config_by_header::Request<Self>,
     ) -> impl Future<
         Output = Result<ops::add_config_by_header::Response, ApiError>,
     > + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// Store a configuration
     fn add_config(
         &self,
-        req: ops::add_config::HandlerRequest<Self>,
+        req: ops::add_config::Request<Self>,
     ) -> impl Future<Output = Result<ops::add_config::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// Delete the configuration stored under `X-Apprise-Config-ID`, and its login
     fn delete_config_by_header(
         &self,
-        req: ops::delete_config_by_header::HandlerRequest<Self>,
+        req: ops::delete_config_by_header::Request<Self>,
     ) -> impl Future<
         Output = Result<ops::delete_config_by_header::Response, ApiError>,
     > + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// Delete the stored configuration and its login
     fn delete_config(
         &self,
-        req: ops::delete_config::HandlerRequest<Self>,
+        req: ops::delete_config::Request<Self>,
     ) -> impl Future<Output = Result<ops::delete_config::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// Move the configuration under `X-Apprise-Config-ID` (or the form's `from`) to `to`
     fn move_config_by_header(
         &self,
-        req: ops::move_config_by_header::HandlerRequest<Self>,
+        req: ops::move_config_by_header::Request<Self>,
     ) -> impl Future<
         Output = Result<ops::move_config_by_header::Response, ApiError>,
     > + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// Move a configuration and its login to the free Config ID `to`
     fn move_config(
         &self,
-        req: ops::move_config::HandlerRequest<Self>,
+        req: ops::move_config::Request<Self>,
     ) -> impl Future<Output = Result<ops::move_config::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     fn get_auth_by_header(
         &self,
-        req: ops::get_auth_by_header::HandlerRequest<Self>,
+        req: ops::get_auth_by_header::Request<Self>,
     ) -> impl Future<
         Output = Result<ops::get_auth_by_header::Response, ApiError>,
     > + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     fn set_auth_by_header(
         &self,
-        req: ops::set_auth_by_header::HandlerRequest<Self>,
+        req: ops::set_auth_by_header::Request<Self>,
     ) -> impl Future<
         Output = Result<ops::set_auth_by_header::Response, ApiError>,
     > + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     fn delete_auth_by_header(
         &self,
-        req: ops::delete_auth_by_header::HandlerRequest<Self>,
+        req: ops::delete_auth_by_header::Request<Self>,
     ) -> impl Future<
         Output = Result<ops::delete_auth_by_header::Response, ApiError>,
     > + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     fn auth_current(
         &self,
-        req: ops::auth_current::HandlerRequest<Self>,
+        req: ops::auth_current::Request<Self>,
     ) -> impl Future<Output = Result<ops::auth_current::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     fn auth_current_post(
         &self,
-        req: ops::auth_current_post::HandlerRequest<Self>,
+        req: ops::auth_current_post::Request<Self>,
     ) -> impl Future<
         Output = Result<ops::auth_current_post::Response, ApiError>,
     > + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     fn auth_current_delete(
         &self,
-        req: ops::auth_current_delete::HandlerRequest<Self>,
+        req: ops::auth_current_delete::Request<Self>,
     ) -> impl Future<
         Output = Result<ops::auth_current_delete::Response, ApiError>,
     > + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// The Config ID's login and access mode
     fn get_auth(
         &self,
-        req: ops::get_auth::HandlerRequest<Self>,
+        req: ops::get_auth::Request<Self>,
     ) -> impl Future<Output = Result<ops::get_auth::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// Set the Config ID's login and access mode
     fn set_auth(
         &self,
-        req: ops::set_auth::HandlerRequest<Self>,
+        req: ops::set_auth::Request<Self>,
     ) -> impl Future<Output = Result<ops::set_auth::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// Remove the Config ID's login
     fn delete_auth(
         &self,
-        req: ops::delete_auth::HandlerRequest<Self>,
+        req: ops::delete_auth::Request<Self>,
     ) -> impl Future<Output = Result<ops::delete_auth::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     fn json_urls_by_header(
         &self,
-        req: ops::json_urls_by_header::HandlerRequest<Self>,
+        req: ops::json_urls_by_header::Request<Self>,
     ) -> impl Future<
         Output = Result<ops::json_urls_by_header::Response, ApiError>,
     > + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
     /// The stored URLs, their tags and template names
     fn json_urls(
         &self,
-        req: ops::json_urls::HandlerRequest<Self>,
+        req: ops::json_urls::Request<Self>,
     ) -> impl Future<Output = Result<ops::json_urls::Response, ApiError>> + Send {
         _ = req;
-        std::future::ready(Err(__private::not_implemented()))
+        std::future::ready(Err(not_implemented()))
     }
 }
 use super::operations::Operation;
-impl __private::Sealed for Operation {}
+impl Sealed for Operation {}
 impl ::honig::Operation for Operation {
-    fn op(self) -> &'static __private::OperationSpec {
+    fn op(self) -> &'static OperationSpec {
         match self {
             Self::Status => &STATUS_OP,
             Self::StatusCurrent => &STATUS_CURRENT_OP,
@@ -325,7 +329,7 @@ impl std::fmt::Debug for Credential<'_> {
             Self::BasicAuth { user, .. } => {
                 f.debug_struct("BasicAuth")
                     .field("user", user)
-                    .field("password", &__private::HIDDEN)
+                    .field("password", &HIDDEN)
                     .finish()
             }
         }
@@ -354,13 +358,13 @@ use super::operations::SchemeValue as SchemeValue;
 impl<A: Api> super::operations::Schemes for A {
     type BasicAuth = <A as Api>::BasicAuth;
 }
-impl __private::Sealed for super::types::NotifyResult {}
+impl Sealed for super::types::NotifyResult {}
 impl ::honig::ErrorBody for super::types::NotifyResult {}
-impl __private::Sealed for super::types::Error {}
+impl Sealed for super::types::Error {}
 impl ::honig::ErrorBody for super::types::Error {}
-impl __private::Sealed for super::types::Health {}
+impl Sealed for super::types::Health {}
 impl ::honig::ErrorBody for super::types::Health {}
-impl __private::Sealed for super::types::JsonUrls {}
+impl Sealed for super::types::JsonUrls {}
 impl ::honig::ErrorBody for super::types::JsonUrls {}
 static METHODS: &[&[(&str, Operation)]] = &[
     &[("GET", Operation::Status)],
@@ -399,8 +403,8 @@ static METHODS: &[&[(&str, Operation)]] = &[
         ("DELETE", Operation::DeleteAuth),
     ],
 ];
-static ROUTES: &[__private::Node] = &[
-    __private::node(
+static ROUTES: &[Node] = &[
+    node(
         &[
             ("add", 7),
             ("cfg", 5),
@@ -415,38 +419,43 @@ static ROUTES: &[__private::Node] = &[
             ("metrics", 3),
         ],
         &[],
-        __private::Node::NONE,
-        __private::Node::NONE,
+        Node::NONE,
+        Node::NONE,
     ),
-    __private::node(&[("@", 11)], &[], 17, 0),
-    __private::node(&[], &[], __private::Node::NONE, 1),
-    __private::node(&[], &[], __private::Node::NONE, 2),
-    __private::node(&[], &[], 18, 3),
-    __private::node(&[("@", 12)], &[], 19, 4),
-    __private::node(&[], &[], 20, 5),
-    __private::node(&[], &[], 21, 6),
-    __private::node(&[], &[], 22, 7),
-    __private::node(&[], &[], 23, 8),
-    __private::node(&[("@", 13)], &[], 24, 9),
-    __private::node(&[], &[], __private::Node::NONE, 10),
-    __private::node(&[], &[], __private::Node::NONE, 11),
-    __private::node(&[], &[], __private::Node::NONE, 12),
-    __private::node(&[("urls", 15)], &[], __private::Node::NONE, __private::Node::NONE),
-    __private::node(&[], &[], 16, 13),
-    __private::node(&[], &[], __private::Node::NONE, 14),
-    __private::node(&[], &[], __private::Node::NONE, 15),
-    __private::node(&[], &[], __private::Node::NONE, 16),
-    __private::node(&[], &[], __private::Node::NONE, 17),
-    __private::node(&[], &[], __private::Node::NONE, 18),
-    __private::node(&[], &[], __private::Node::NONE, 19),
-    __private::node(&[], &[], __private::Node::NONE, 20),
-    __private::node(&[], &[], __private::Node::NONE, 21),
-    __private::node(&[], &[], __private::Node::NONE, 22),
+    node(&[("@", 11)], &[], 17, 0),
+    node(&[], &[], Node::NONE, 1),
+    node(&[], &[], Node::NONE, 2),
+    node(&[], &[], 18, 3),
+    node(&[("@", 12)], &[], 19, 4),
+    node(&[], &[], 20, 5),
+    node(&[], &[], 21, 6),
+    node(&[], &[], 22, 7),
+    node(&[], &[], 23, 8),
+    node(&[("@", 13)], &[], 24, 9),
+    node(&[], &[], Node::NONE, 10),
+    node(&[], &[], Node::NONE, 11),
+    node(&[], &[], Node::NONE, 12),
+    node(&[("urls", 15)], &[], Node::NONE, Node::NONE),
+    node(&[], &[], 16, 13),
+    node(&[], &[], Node::NONE, 14),
+    node(&[], &[], Node::NONE, 15),
+    node(&[], &[], Node::NONE, 16),
+    node(&[], &[], Node::NONE, 17),
+    node(&[], &[], Node::NONE, 18),
+    node(&[], &[], Node::NONE, 19),
+    node(&[], &[], Node::NONE, 20),
+    node(&[], &[], Node::NONE, 21),
+    node(&[], &[], Node::NONE, 22),
 ];
 pub(crate) struct Routes<A>(std::sync::Arc<A>);
 impl<A> std::fmt::Debug for Routes<A> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Routes").finish_non_exhaustive()
+    }
+}
+impl<A> Routes<A> {
+    fn api(&self) -> &A {
+        &self.0
     }
 }
 pub(crate) type Server<A> = ::honig::Server<Routes<A>>;
@@ -465,7 +474,7 @@ pub(crate) type OperationRequest<A> = ::honig::OperationRequest<
     SchemeValue<A>,
 >;
 #[warn(dead_code)]
-impl<A: Api> __private::Operations for Routes<A> {
+impl<A: Api> Operations for Routes<A> {
     type Value = SchemeValue<A>;
     type Operation = Operation;
     fn error_renderer(
@@ -477,23 +486,19 @@ impl<A: Api> __private::Operations for Routes<A> {
         &self,
         method: &str,
         path: &str,
-    ) -> Result<(Operation, __private::Spans), ::honig::Rejection> {
-        let path = __private::normalize_path(path);
+    ) -> Result<(Operation, Spans), ::honig::Rejection> {
+        let path = normalize_path(path);
         let path: &str = &path;
         let found = __private::route(ROUTES, path);
         let Some((methods, captures)) = found
             .and_then(|(leaf, captures)| Some((*METHODS.get(leaf)?, captures))) else {
-            return Err(__private::refuse(METHODS, method, ::honig::Rejection::NotFound));
+            return Err(refuse(METHODS, method, ::honig::Rejection::NotFound));
         };
-        __private::find_method(methods, method)
-            .map(|(_, op)| (*op, __private::Spans::of(path, &captures)))
+        find_method(methods, method)
+            .map(|(_, op)| (*op, Spans::of(path, &captures)))
             .ok_or_else(|| {
-                let allowed = __private::allowed_methods(methods);
-                __private::refuse(
-                    METHODS,
-                    method,
-                    ::honig::Rejection::MethodNotAllowed(allowed),
-                )
+                let allowed = allowed_methods(methods);
+                refuse(METHODS, method, ::honig::Rejection::MethodNotAllowed(allowed))
             })
     }
     fn verify<'r>(
@@ -501,10 +506,7 @@ impl<A: Api> __private::Operations for Routes<A> {
         scheme: &'static str,
         credential: &'r str,
         request: &'r ::honig::Request,
-    ) -> __private::BoxFuture<
-        'r,
-        Result<__private::Verdict<SchemeValue<A>>, ::honig::ApiError>,
-    > {
+    ) -> BoxFuture<'r, Result<Verdict<SchemeValue<A>>, ::honig::ApiError>> {
         let api = &*self.0;
         Box::pin(async move {
             match scheme {
@@ -522,117 +524,103 @@ impl<A: Api> __private::Operations for Routes<A> {
     }
     fn call(
         self: ::std::sync::Arc<Self>,
-        mut req: ::honig::Request,
+        req: ::honig::Request,
         call: OpCall<A>,
-    ) -> __private::BoxFuture<'static, ::honig::Response> {
-        Box::pin(async move {
-            let uri = call.uri().clone();
-            let (path, raw_query) = __private::split_uri(&uri);
-            let path = __private::normalize_path(path);
-            let captures = call.captures(&path);
-            let routed = __private::Routed {
-                request: &mut req,
-                captures: &captures,
-                raw_query,
-            };
-            let error_renderer = call.error_renderer();
-            let served = dispatch(&*self.0, call.operation(), routed, call).await;
-            served.unwrap_or_else(|rejection| error_renderer(*rejection))
-        })
+    ) -> BoxFuture<'static, ::honig::Response> {
+        dispatch(self, req, call)
     }
 }
-async fn dispatch<A: Api>(
-    api: &A,
-    op: Operation,
-    routed: __private::Routed<'_>,
+fn dispatch<A: Api>(
+    routes: std::sync::Arc<Routes<A>>,
+    req: ::honig::Request,
     call: OpCall<A>,
-) -> Result<::honig::Response, Box<RejectedRequest>> {
-    match op {
-        Operation::Status => dispatch_0(api, 0, routed, call).await,
-        Operation::StatusCurrent => dispatch_0(api, 1, routed, call).await,
-        Operation::StatusKey => dispatch_0(api, 2, routed, call).await,
-        Operation::Details => dispatch_0(api, 3, routed, call).await,
-        Operation::Metrics => dispatch_0(api, 4, routed, call).await,
-        Operation::NotifyStateless => dispatch_0(api, 5, routed, call).await,
-        Operation::Notify => dispatch_0(api, 6, routed, call).await,
-        Operation::ListConfigs => dispatch_0(api, 7, routed, call).await,
-        Operation::ConfigCurrent => dispatch_0(api, 8, routed, call).await,
-        Operation::ConfigCurrentPost => dispatch_0(api, 9, routed, call).await,
-        Operation::ConfigAlias => dispatch_0(api, 10, routed, call).await,
-        Operation::GetConfigByHeader => dispatch_0(api, 11, routed, call).await,
-        Operation::GetConfig => dispatch_0(api, 12, routed, call).await,
-        Operation::AddConfigByHeader => dispatch_0(api, 13, routed, call).await,
-        Operation::AddConfig => dispatch_0(api, 14, routed, call).await,
-        Operation::DeleteConfigByHeader => dispatch_0(api, 15, routed, call).await,
-        Operation::DeleteConfig => dispatch_0(api, 16, routed, call).await,
-        Operation::MoveConfigByHeader => dispatch_0(api, 17, routed, call).await,
-        Operation::MoveConfig => dispatch_0(api, 18, routed, call).await,
-        Operation::GetAuthByHeader => dispatch_0(api, 19, routed, call).await,
-        Operation::SetAuthByHeader => dispatch_0(api, 20, routed, call).await,
-        Operation::DeleteAuthByHeader => dispatch_0(api, 21, routed, call).await,
-        Operation::AuthCurrent => dispatch_0(api, 22, routed, call).await,
-        Operation::AuthCurrentPost => dispatch_0(api, 23, routed, call).await,
-        Operation::AuthCurrentDelete => dispatch_0(api, 24, routed, call).await,
-        Operation::GetAuth => dispatch_1(api, 0, routed, call).await,
-        Operation::SetAuth => dispatch_1(api, 1, routed, call).await,
-        Operation::DeleteAuth => dispatch_1(api, 2, routed, call).await,
-        Operation::JsonUrlsByHeader => dispatch_1(api, 3, routed, call).await,
-        Operation::JsonUrls => dispatch_1(api, 4, routed, call).await,
+) -> BoxFuture<'static, ::honig::Response> {
+    match call.operation() {
+        Operation::Status => dispatch_0(0, routes, req, call),
+        Operation::StatusCurrent => dispatch_0(1, routes, req, call),
+        Operation::StatusKey => dispatch_0(2, routes, req, call),
+        Operation::Details => dispatch_0(3, routes, req, call),
+        Operation::Metrics => dispatch_0(4, routes, req, call),
+        Operation::NotifyStateless => dispatch_0(5, routes, req, call),
+        Operation::Notify => dispatch_0(6, routes, req, call),
+        Operation::ListConfigs => dispatch_0(7, routes, req, call),
+        Operation::ConfigCurrent => dispatch_0(8, routes, req, call),
+        Operation::ConfigCurrentPost => dispatch_0(9, routes, req, call),
+        Operation::ConfigAlias => dispatch_0(10, routes, req, call),
+        Operation::GetConfigByHeader => dispatch_0(11, routes, req, call),
+        Operation::GetConfig => dispatch_0(12, routes, req, call),
+        Operation::AddConfigByHeader => dispatch_0(13, routes, req, call),
+        Operation::AddConfig => dispatch_0(14, routes, req, call),
+        Operation::DeleteConfigByHeader => dispatch_0(15, routes, req, call),
+        Operation::DeleteConfig => dispatch_0(16, routes, req, call),
+        Operation::MoveConfigByHeader => dispatch_0(17, routes, req, call),
+        Operation::MoveConfig => dispatch_0(18, routes, req, call),
+        Operation::GetAuthByHeader => dispatch_0(19, routes, req, call),
+        Operation::SetAuthByHeader => dispatch_0(20, routes, req, call),
+        Operation::DeleteAuthByHeader => dispatch_0(21, routes, req, call),
+        Operation::AuthCurrent => dispatch_0(22, routes, req, call),
+        Operation::AuthCurrentPost => dispatch_0(23, routes, req, call),
+        Operation::AuthCurrentDelete => dispatch_0(24, routes, req, call),
+        Operation::GetAuth => dispatch_1(0, routes, req, call),
+        Operation::SetAuth => dispatch_1(1, routes, req, call),
+        Operation::DeleteAuth => dispatch_1(2, routes, req, call),
+        Operation::JsonUrlsByHeader => dispatch_1(3, routes, req, call),
+        Operation::JsonUrls => dispatch_1(4, routes, req, call),
     }
 }
-async fn dispatch_0<A: Api>(
-    api: &A,
+fn dispatch_0<A: Api>(
     at: usize,
-    routed: __private::Routed<'_>,
+    routes: std::sync::Arc<Routes<A>>,
+    req: ::honig::Request,
     call: OpCall<A>,
-) -> Result<::honig::Response, Box<RejectedRequest>> {
+) -> BoxFuture<'static, ::honig::Response> {
     match at {
-        0 => Box::pin(status(api, routed, call)).await,
-        1 => Box::pin(status_current(api, routed, call)).await,
-        2 => Box::pin(status_key(api, routed, call)).await,
-        3 => Box::pin(details(api, routed, call)).await,
-        4 => Box::pin(metrics(api, routed, call)).await,
-        5 => Box::pin(notify_stateless(api, routed, call)).await,
-        6 => Box::pin(notify(api, routed, call)).await,
-        7 => Box::pin(list_configs(api, routed, call)).await,
-        8 => Box::pin(config_current(api, routed, call)).await,
-        9 => Box::pin(config_current_post(api, routed, call)).await,
-        10 => Box::pin(config_alias(api, routed, call)).await,
-        11 => Box::pin(get_config_by_header(api, routed, call)).await,
-        12 => Box::pin(get_config(api, routed, call)).await,
-        13 => Box::pin(add_config_by_header(api, routed, call)).await,
-        14 => Box::pin(add_config(api, routed, call)).await,
-        15 => Box::pin(delete_config_by_header(api, routed, call)).await,
-        16 => Box::pin(delete_config(api, routed, call)).await,
-        17 => Box::pin(move_config_by_header(api, routed, call)).await,
-        18 => Box::pin(move_config(api, routed, call)).await,
-        19 => Box::pin(get_auth_by_header(api, routed, call)).await,
-        20 => Box::pin(set_auth_by_header(api, routed, call)).await,
-        21 => Box::pin(delete_auth_by_header(api, routed, call)).await,
-        22 => Box::pin(auth_current(api, routed, call)).await,
-        23 => Box::pin(auth_current_post(api, routed, call)).await,
-        _ => Box::pin(auth_current_delete(api, routed, call)).await,
+        0 => Box::pin(call.serve(routes, Routes::api, req, status)),
+        1 => Box::pin(call.serve(routes, Routes::api, req, status_current)),
+        2 => Box::pin(call.serve(routes, Routes::api, req, status_key)),
+        3 => Box::pin(call.serve(routes, Routes::api, req, details)),
+        4 => Box::pin(call.serve(routes, Routes::api, req, metrics)),
+        5 => Box::pin(call.serve(routes, Routes::api, req, notify_stateless)),
+        6 => Box::pin(call.serve(routes, Routes::api, req, notify)),
+        7 => Box::pin(call.serve(routes, Routes::api, req, list_configs)),
+        8 => Box::pin(call.serve(routes, Routes::api, req, config_current)),
+        9 => Box::pin(call.serve(routes, Routes::api, req, config_current_post)),
+        10 => Box::pin(call.serve(routes, Routes::api, req, config_alias)),
+        11 => Box::pin(call.serve(routes, Routes::api, req, get_config_by_header)),
+        12 => Box::pin(call.serve(routes, Routes::api, req, get_config)),
+        13 => Box::pin(call.serve(routes, Routes::api, req, add_config_by_header)),
+        14 => Box::pin(call.serve(routes, Routes::api, req, add_config)),
+        15 => Box::pin(call.serve(routes, Routes::api, req, delete_config_by_header)),
+        16 => Box::pin(call.serve(routes, Routes::api, req, delete_config)),
+        17 => Box::pin(call.serve(routes, Routes::api, req, move_config_by_header)),
+        18 => Box::pin(call.serve(routes, Routes::api, req, move_config)),
+        19 => Box::pin(call.serve(routes, Routes::api, req, get_auth_by_header)),
+        20 => Box::pin(call.serve(routes, Routes::api, req, set_auth_by_header)),
+        21 => Box::pin(call.serve(routes, Routes::api, req, delete_auth_by_header)),
+        22 => Box::pin(call.serve(routes, Routes::api, req, auth_current)),
+        23 => Box::pin(call.serve(routes, Routes::api, req, auth_current_post)),
+        _ => Box::pin(call.serve(routes, Routes::api, req, auth_current_delete)),
     }
 }
-async fn dispatch_1<A: Api>(
-    api: &A,
+fn dispatch_1<A: Api>(
     at: usize,
-    routed: __private::Routed<'_>,
+    routes: std::sync::Arc<Routes<A>>,
+    req: ::honig::Request,
     call: OpCall<A>,
-) -> Result<::honig::Response, Box<RejectedRequest>> {
+) -> BoxFuture<'static, ::honig::Response> {
     match at {
-        0 => Box::pin(get_auth(api, routed, call)).await,
-        1 => Box::pin(set_auth(api, routed, call)).await,
-        2 => Box::pin(delete_auth(api, routed, call)).await,
-        3 => Box::pin(json_urls_by_header(api, routed, call)).await,
-        _ => Box::pin(json_urls(api, routed, call)).await,
+        0 => Box::pin(call.serve(routes, Routes::api, req, get_auth)),
+        1 => Box::pin(call.serve(routes, Routes::api, req, set_auth)),
+        2 => Box::pin(call.serve(routes, Routes::api, req, delete_auth)),
+        3 => Box::pin(call.serve(routes, Routes::api, req, json_urls_by_header)),
+        _ => Box::pin(call.serve(routes, Routes::api, req, json_urls)),
     }
 }
-type OpCall<A> = __private::Call<
-    Option<::honig::SatisfiedSecurity<<Routes<A> as __private::Operations>::Value>>,
+type OpCall<A> = Call<
+    Option<::honig::SatisfiedSecurity<<Routes<A> as Operations>::Value>>,
     Operation,
 >;
-static STATUS_OP: __private::OperationSpec = __private::OperationSpec {
+static STATUS_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
     produces: &["text/plain", "application/json"],
     error_media: |status| match status {
@@ -646,16 +634,16 @@ static STATUS_OP: __private::OperationSpec = __private::OperationSpec {
 };
 async fn status<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call).signed_in(ops::status::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::status::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::status).await?;
     done.encode()
 }
-static STATUS_CURRENT_OP: __private::OperationSpec = __private::OperationSpec {
+static STATUS_CURRENT_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
     error_media: |status| match status {
         ::honig::http::StatusCode::BAD_REQUEST
@@ -666,17 +654,16 @@ static STATUS_CURRENT_OP: __private::OperationSpec = __private::OperationSpec {
 };
 async fn status_current<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call)
-        .signed_in(ops::status_current::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::status_current::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::status_current).await?;
     done.encode()
 }
-static STATUS_KEY_OP: __private::OperationSpec = __private::OperationSpec {
+static STATUS_KEY_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
     produces: &["text/plain", "application/json"],
     error_media: |status| match status {
@@ -691,17 +678,16 @@ static STATUS_KEY_OP: __private::OperationSpec = __private::OperationSpec {
 };
 async fn status_key<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call)
-        .signed_in(ops::status_key::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::status_key::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::status_key).await?;
     done.encode()
 }
-static DETAILS_OP: __private::OperationSpec = __private::OperationSpec {
+static DETAILS_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
     produces: &["application/json"],
     error_media: |status| match status {
@@ -714,16 +700,16 @@ static DETAILS_OP: __private::OperationSpec = __private::OperationSpec {
 };
 async fn details<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call).signed_in(ops::details::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::details::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::details).await?;
     done.encode()
 }
-static METRICS_OP: __private::OperationSpec = __private::OperationSpec {
+static METRICS_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
     produces: &["text/plain; version=0.0.4; charset=utf-8"],
     error_media: |status| match status {
@@ -734,16 +720,16 @@ static METRICS_OP: __private::OperationSpec = __private::OperationSpec {
 };
 async fn metrics<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call).signed_in(ops::metrics::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::metrics::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::metrics).await?;
     done.encode()
 }
-static NOTIFY_STATELESS_OP: __private::OperationSpec = __private::OperationSpec {
+static NOTIFY_STATELESS_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
     produces: &["text/plain", "text/html", "application/json", "text/event-stream"],
     error_media: |status| match status {
@@ -763,17 +749,16 @@ static NOTIFY_STATELESS_OP: __private::OperationSpec = __private::OperationSpec 
 };
 async fn notify_stateless<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call)
-        .signed_in(ops::notify_stateless::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::notify_stateless::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::notify_stateless).await?;
     done.encode()
 }
-static NOTIFY_OP: __private::OperationSpec = __private::OperationSpec {
+static NOTIFY_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
     produces: &["text/plain", "text/html", "application/json", "text/event-stream"],
     error_media: |status| match status {
@@ -793,16 +778,16 @@ static NOTIFY_OP: __private::OperationSpec = __private::OperationSpec {
 };
 async fn notify<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call).signed_in(ops::notify::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::notify::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::notify).await?;
     done.encode()
 }
-static LIST_CONFIGS_OP: __private::OperationSpec = __private::OperationSpec {
+static LIST_CONFIGS_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
     produces: &["text/plain", "application/json"],
     error_media: |status| match status {
@@ -814,17 +799,16 @@ static LIST_CONFIGS_OP: __private::OperationSpec = __private::OperationSpec {
 };
 async fn list_configs<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call)
-        .signed_in(ops::list_configs::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::list_configs::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::list_configs).await?;
     done.encode()
 }
-static CONFIG_CURRENT_OP: __private::OperationSpec = __private::OperationSpec {
+static CONFIG_CURRENT_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
     error_media: |status| match status {
         ::honig::http::StatusCode::BAD_REQUEST
@@ -835,17 +819,16 @@ static CONFIG_CURRENT_OP: __private::OperationSpec = __private::OperationSpec {
 };
 async fn config_current<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call)
-        .signed_in(ops::config_current::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::config_current::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::config_current).await?;
     done.encode()
 }
-static CONFIG_CURRENT_POST_OP: __private::OperationSpec = __private::OperationSpec {
+static CONFIG_CURRENT_POST_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
     error_media: |status| match status {
         ::honig::http::StatusCode::BAD_REQUEST
@@ -856,19 +839,18 @@ static CONFIG_CURRENT_POST_OP: __private::OperationSpec = __private::OperationSp
 };
 async fn config_current_post<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call)
-        .signed_in(ops::config_current_post::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::config_current_post::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::config_current_post).await?;
     done.encode()
 }
-static CONFIG_ALIAS_OP: __private::OperationSpec = __private::OperationSpec {
+static CONFIG_ALIAS_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
-    takes_body: true,
+    takes_body: &[("*/*", true)],
     produces: &["text/plain", "text/yaml", "application/json"],
     error_media: |status| match status {
         ::honig::http::StatusCode::BAD_REQUEST
@@ -882,19 +864,18 @@ static CONFIG_ALIAS_OP: __private::OperationSpec = __private::OperationSpec {
 };
 async fn config_alias<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call)
-        .signed_in(ops::config_alias::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::config_alias::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::config_alias).await?;
     done.encode()
 }
-static GET_CONFIG_BY_HEADER_OP: __private::OperationSpec = __private::OperationSpec {
+static GET_CONFIG_BY_HEADER_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
-    takes_body: true,
+    takes_body: &[("*/*", true)],
     produces: &["text/plain", "text/yaml", "application/json"],
     error_media: |status| match status {
         ::honig::http::StatusCode::BAD_REQUEST
@@ -908,19 +889,18 @@ static GET_CONFIG_BY_HEADER_OP: __private::OperationSpec = __private::OperationS
 };
 async fn get_config_by_header<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call)
-        .signed_in(ops::get_config_by_header::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::get_config_by_header::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::get_config_by_header).await?;
     done.encode()
 }
-static GET_CONFIG_OP: __private::OperationSpec = __private::OperationSpec {
+static GET_CONFIG_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
-    takes_body: true,
+    takes_body: &[("*/*", true)],
     produces: &["text/plain", "text/yaml", "application/json"],
     error_media: |status| match status {
         ::honig::http::StatusCode::BAD_REQUEST
@@ -934,17 +914,16 @@ static GET_CONFIG_OP: __private::OperationSpec = __private::OperationSpec {
 };
 async fn get_config<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call)
-        .signed_in(ops::get_config::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::get_config::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::get_config).await?;
     done.encode()
 }
-static ADD_CONFIG_BY_HEADER_OP: __private::OperationSpec = __private::OperationSpec {
+static ADD_CONFIG_BY_HEADER_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
     produces: &["text/plain", "application/json"],
     error_media: |status| match status {
@@ -959,17 +938,16 @@ static ADD_CONFIG_BY_HEADER_OP: __private::OperationSpec = __private::OperationS
 };
 async fn add_config_by_header<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call)
-        .signed_in(ops::add_config_by_header::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::add_config_by_header::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::add_config_by_header).await?;
     done.encode()
 }
-static ADD_CONFIG_OP: __private::OperationSpec = __private::OperationSpec {
+static ADD_CONFIG_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
     produces: &["text/plain", "application/json"],
     error_media: |status| match status {
@@ -984,19 +962,18 @@ static ADD_CONFIG_OP: __private::OperationSpec = __private::OperationSpec {
 };
 async fn add_config<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call)
-        .signed_in(ops::add_config::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::add_config::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::add_config).await?;
     done.encode()
 }
-static DELETE_CONFIG_BY_HEADER_OP: __private::OperationSpec = __private::OperationSpec {
+static DELETE_CONFIG_BY_HEADER_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
-    takes_body: true,
+    takes_body: &[("*/*", true)],
     produces: &["text/plain", "application/json"],
     error_media: |status| match status {
         ::honig::http::StatusCode::BAD_REQUEST
@@ -1010,19 +987,19 @@ static DELETE_CONFIG_BY_HEADER_OP: __private::OperationSpec = __private::Operati
 };
 async fn delete_config_by_header<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call)
+    let req = Arrived::new(routed, call)
         .signed_in(ops::delete_config_by_header::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::delete_config_by_header).await?;
     done.encode()
 }
-static DELETE_CONFIG_OP: __private::OperationSpec = __private::OperationSpec {
+static DELETE_CONFIG_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
-    takes_body: true,
+    takes_body: &[("*/*", true)],
     produces: &["text/plain", "application/json"],
     error_media: |status| match status {
         ::honig::http::StatusCode::BAD_REQUEST
@@ -1036,17 +1013,16 @@ static DELETE_CONFIG_OP: __private::OperationSpec = __private::OperationSpec {
 };
 async fn delete_config<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call)
-        .signed_in(ops::delete_config::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::delete_config::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::delete_config).await?;
     done.encode()
 }
-static MOVE_CONFIG_BY_HEADER_OP: __private::OperationSpec = __private::OperationSpec {
+static MOVE_CONFIG_BY_HEADER_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
     produces: &["text/plain", "application/json"],
     error_media: |status| match status {
@@ -1063,17 +1039,17 @@ static MOVE_CONFIG_BY_HEADER_OP: __private::OperationSpec = __private::Operation
 };
 async fn move_config_by_header<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call)
+    let req = Arrived::new(routed, call)
         .signed_in(ops::move_config_by_header::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::move_config_by_header).await?;
     done.encode()
 }
-static MOVE_CONFIG_OP: __private::OperationSpec = __private::OperationSpec {
+static MOVE_CONFIG_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
     produces: &["text/plain", "application/json"],
     error_media: |status| match status {
@@ -1090,17 +1066,16 @@ static MOVE_CONFIG_OP: __private::OperationSpec = __private::OperationSpec {
 };
 async fn move_config<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call)
-        .signed_in(ops::move_config::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::move_config::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::move_config).await?;
     done.encode()
 }
-static GET_AUTH_BY_HEADER_OP: __private::OperationSpec = __private::OperationSpec {
+static GET_AUTH_BY_HEADER_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
     produces: &["application/json"],
     error_media: |status| match status {
@@ -1114,17 +1089,16 @@ static GET_AUTH_BY_HEADER_OP: __private::OperationSpec = __private::OperationSpe
 };
 async fn get_auth_by_header<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call)
-        .signed_in(ops::get_auth_by_header::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::get_auth_by_header::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::get_auth_by_header).await?;
     done.encode()
 }
-static SET_AUTH_BY_HEADER_OP: __private::OperationSpec = __private::OperationSpec {
+static SET_AUTH_BY_HEADER_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
     produces: &["text/plain", "application/json"],
     error_media: |status| match status {
@@ -1139,17 +1113,16 @@ static SET_AUTH_BY_HEADER_OP: __private::OperationSpec = __private::OperationSpe
 };
 async fn set_auth_by_header<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call)
-        .signed_in(ops::set_auth_by_header::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::set_auth_by_header::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::set_auth_by_header).await?;
     done.encode()
 }
-static DELETE_AUTH_BY_HEADER_OP: __private::OperationSpec = __private::OperationSpec {
+static DELETE_AUTH_BY_HEADER_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
     produces: &["text/plain", "application/json"],
     error_media: |status| match status {
@@ -1164,17 +1137,17 @@ static DELETE_AUTH_BY_HEADER_OP: __private::OperationSpec = __private::Operation
 };
 async fn delete_auth_by_header<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call)
+    let req = Arrived::new(routed, call)
         .signed_in(ops::delete_auth_by_header::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::delete_auth_by_header).await?;
     done.encode()
 }
-static AUTH_CURRENT_OP: __private::OperationSpec = __private::OperationSpec {
+static AUTH_CURRENT_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
     error_media: |status| match status {
         ::honig::http::StatusCode::BAD_REQUEST
@@ -1185,17 +1158,16 @@ static AUTH_CURRENT_OP: __private::OperationSpec = __private::OperationSpec {
 };
 async fn auth_current<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call)
-        .signed_in(ops::auth_current::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::auth_current::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::auth_current).await?;
     done.encode()
 }
-static AUTH_CURRENT_POST_OP: __private::OperationSpec = __private::OperationSpec {
+static AUTH_CURRENT_POST_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
     error_media: |status| match status {
         ::honig::http::StatusCode::BAD_REQUEST
@@ -1206,17 +1178,16 @@ static AUTH_CURRENT_POST_OP: __private::OperationSpec = __private::OperationSpec
 };
 async fn auth_current_post<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call)
-        .signed_in(ops::auth_current_post::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::auth_current_post::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::auth_current_post).await?;
     done.encode()
 }
-static AUTH_CURRENT_DELETE_OP: __private::OperationSpec = __private::OperationSpec {
+static AUTH_CURRENT_DELETE_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
     error_media: |status| match status {
         ::honig::http::StatusCode::BAD_REQUEST
@@ -1227,17 +1198,16 @@ static AUTH_CURRENT_DELETE_OP: __private::OperationSpec = __private::OperationSp
 };
 async fn auth_current_delete<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call)
-        .signed_in(ops::auth_current_delete::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::auth_current_delete::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::auth_current_delete).await?;
     done.encode()
 }
-static GET_AUTH_OP: __private::OperationSpec = __private::OperationSpec {
+static GET_AUTH_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
     produces: &["application/json"],
     error_media: |status| match status {
@@ -1251,16 +1221,16 @@ static GET_AUTH_OP: __private::OperationSpec = __private::OperationSpec {
 };
 async fn get_auth<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call).signed_in(ops::get_auth::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::get_auth::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::get_auth).await?;
     done.encode()
 }
-static SET_AUTH_OP: __private::OperationSpec = __private::OperationSpec {
+static SET_AUTH_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
     produces: &["text/plain", "application/json"],
     error_media: |status| match status {
@@ -1275,16 +1245,16 @@ static SET_AUTH_OP: __private::OperationSpec = __private::OperationSpec {
 };
 async fn set_auth<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call).signed_in(ops::set_auth::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::set_auth::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::set_auth).await?;
     done.encode()
 }
-static DELETE_AUTH_OP: __private::OperationSpec = __private::OperationSpec {
+static DELETE_AUTH_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
     produces: &["text/plain", "application/json"],
     error_media: |status| match status {
@@ -1299,17 +1269,16 @@ static DELETE_AUTH_OP: __private::OperationSpec = __private::OperationSpec {
 };
 async fn delete_auth<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call)
-        .signed_in(ops::delete_auth::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::delete_auth::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::delete_auth).await?;
     done.encode()
 }
-static JSON_URLS_BY_HEADER_OP: __private::OperationSpec = __private::OperationSpec {
+static JSON_URLS_BY_HEADER_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
     produces: &["application/json"],
     error_media: |status| match status {
@@ -1324,17 +1293,16 @@ static JSON_URLS_BY_HEADER_OP: __private::OperationSpec = __private::OperationSp
 };
 async fn json_urls_by_header<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call)
-        .signed_in(ops::json_urls_by_header::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::json_urls_by_header::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::json_urls_by_header).await?;
     done.encode()
 }
-static JSON_URLS_OP: __private::OperationSpec = __private::OperationSpec {
+static JSON_URLS_OP: OperationSpec = OperationSpec {
     security: ops::SECURITY_0,
     produces: &["application/json"],
     error_media: |status| match status {
@@ -1349,10 +1317,10 @@ static JSON_URLS_OP: __private::OperationSpec = __private::OperationSpec {
 };
 async fn json_urls<A: Api>(
     api: &A,
-    routed: __private::Routed<'_>,
+    routed: Routed<'_>,
     call: OpCall<A>,
 ) -> Result<::honig::Response, Box<RejectedRequest>> {
-    let req = __private::Arrived::new(routed, call).signed_in(ops::json_urls::security)?;
+    let req = Arrived::new(routed, call).signed_in(ops::json_urls::security)?;
     let req = req.read_body().await?;
     let req = req.decode()?;
     let done = req.call(api, A::json_urls).await?;

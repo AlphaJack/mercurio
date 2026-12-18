@@ -26,8 +26,9 @@
 )]
 #![allow(
     clippy::struct_excessive_bools,
+    clippy::struct_field_names,
     clippy::type_complexity,
-    reason = "the description decides its flags and how deep its maps and lists nest"
+    reason = "the description decides its flags, its property names and how deep its maps and lists nest"
 )]
 #![allow(
     clippy::zero_sized_map_values,
@@ -43,9 +44,9 @@
     reason = "a binary keeps the functions of a library"
 )]
 pub(crate) use ::honig::{
-    ApiError, Basic, Binary, Blob, BuildError, ClientError, ErrorBody, Framing, Granted,
-    HandlerRequest, Items, Nullable, Operation, Presents, Rejection, Request, Response,
-    SatisfiedSecurity, http,
+    ApiError, Basic, Binary, Blob, BuildError, Checked, ClientError, ErrorBody, Framing,
+    Granted, HandlerRequest, Items, Keyword, Nullable, Operation, Presents, Rejection,
+    Request, Response, SatisfiedSecurity, Set, Unset, http,
 };
 pub(crate) mod types;
 pub(crate) mod operations;
