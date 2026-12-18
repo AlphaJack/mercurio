@@ -83,8 +83,13 @@ intentional too, unless marked *todo*.
   their webhook payloads directly on `/notify` (see
   [Alertmanager and Grafana webhooks](server.md#alertmanager-and-grafana-webhooks)).
 - **Web UI.** apprise-api serves a web UI (`/`, login/logout, `/qr`,
-  `/cfg/@`, themes, `APPRISE_API_ONLY`), while Mercurio has none: those paths
-  are `404` and the setting is ignored.
+  `/cfg/@`, `/cfg/{key}` pages, themes, `APPRISE_API_ONLY`) and its browser
+  login (`apprise_web_auth` cookie, `X-Apprise-Web-Auth`), while Mercurio has
+  none: those paths are `404`, the login is not read and the setting is
+  ignored. `APPRISE_WEB_AUTH_SECRET` only signs `/json/urls` fingerprints.
+- **Reminders and `/resolve`.** apprise-api 2.4 schedules reminders
+  (`/reminder`, `/reminders`, `/holidays`, `/limits`) and splits URLs into
+  fields (`/resolve`), while Mercurio answers `501` to them for now.
 - **Non-ASCII header values** (UTF-8 titles in `X-Apprise-Title`).
   apprise-api gets them as WSGI Latin-1 strings, while Mercurio decodes them as
   UTF-8, as Latin-1 only when they are not valid UTF-8.
