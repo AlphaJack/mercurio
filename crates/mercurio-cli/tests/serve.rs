@@ -1127,8 +1127,8 @@ fn routes_match_the_router() {
                 let (code, _, _) = http_full(&srv.addr, method, &path, &[], "");
                 assert!(code != 404 && code != 405, "{method} {path} answered {code}");
             }
-            let (code, _, _) = http_full(&srv.addr, "PUT", &path, &[], "");
-            assert_eq!(code, 501, "PUT {path}");
+            let (code, _, _) = http_full(&srv.addr, "TRACE", &path, &[], "");
+            assert_eq!(code, 501, "TRACE {path}");
         }
     }
 }

@@ -79,7 +79,7 @@ instead, with the same fields as keys, for log collectors:
 Keys are 1 to 128 letters, digits, `_` or `-`; a path with any other key is
 `404`, and so is a path with a trailing slash. A known path with the
 wrong method returns `405` with an `Allow` header, and a method that no
-path takes, such as `PUT`, returns `501`.
+path takes, such as `TRACE`, returns `501`.
 
 `/details` describes each service as Apprise's `details()` does: URL
 `templates`, `tokens`, `args` and `kwargs`, plus a `setup_url` that links to
@@ -334,5 +334,5 @@ successful checks are remembered for five minutes. Without
 | 417 | `/status` found a problem (`CONFIG_PERMISSION_ISSUE`, `STORE_PERMISSION_ISSUE`) |
 | 424 | at least one notification failed; nothing matched the tag; `/attach` could not download the file |
 | 500 | the configuration or login could not be saved or read |
-| 501 | a method that no path takes, such as `PUT`; `/resolve` and reminders, not served yet |
+| 501 | a method that no path takes, such as `TRACE`; `/resolve` and reminders, not served yet |
 | 503 | too many requests or live streams in progress |
