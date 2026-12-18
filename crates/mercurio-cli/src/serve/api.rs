@@ -8,6 +8,10 @@
     reason = "a type of yours (`x-rust-type`) may not implement `Eq`, so a type that contains one derives no `Eq`"
 )]
 #![allow(
+    clippy::enum_variant_names,
+    reason = "variants spell the description's values, which may share a word"
+)]
+#![allow(
     missing_docs,
     reason = "generated from the OpenAPI description, which may leave items undescribed or deprecate them"
 )]
@@ -44,9 +48,9 @@
     reason = "a binary keeps the functions of a library"
 )]
 pub(crate) use ::honig::{
-    ApiError, Basic, Binary, Blob, BuildError, Checked, ClientError, DateStr,
+    ApiError, Basic, Binary, Blob, BoxFuture, BuildError, Checked, ClientError, DateStr,
     DateTimeStr, ErrorBody, Framing, Granted, HandlerRequest, Items, Keyword, Nullable,
-    Operation, Presents, Rejection, Request, Response, SatisfiedSecurity, Set, Unset,
+    Operation, Presents, Rejection, Request, Response, SecurityRequirement, Set, Unset,
     UriStr, http,
 };
 pub(crate) mod types;

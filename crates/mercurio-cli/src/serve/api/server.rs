@@ -4,9 +4,8 @@
     reason = "a binary serves part of the API: its webhooks and callbacks may go unused"
 )]
 use ::honig::__private::{
-    self, Arrived, BoxFuture, Call, HIDDEN, Node, OperationSpec, Operations, Routed,
-    Sealed, Spans, Verdict, allowed_methods, find_method, node, normalize_path,
-    not_implemented, refuse,
+    self, Arrived, Call, HIDDEN, Node, OperationSpec, Operations, Routed, Sealed, Spans,
+    Verdict, allowed_methods, find_method, node, normalize_path, not_implemented, refuse,
 };
 use super::operations as ops;
 use ::honig::ApiError;
@@ -726,7 +725,7 @@ impl<A: Api> Operations for Routes<A> {
         scheme: &'static str,
         credential: &'r str,
         request: &'r ::honig::Request,
-    ) -> BoxFuture<'r, Result<Verdict<SchemeValue<A>>, ::honig::ApiError>> {
+    ) -> ::honig::BoxFuture<'r, Result<Verdict<SchemeValue<A>>, ::honig::ApiError>> {
         let api = &*self.0;
         Box::pin(async move {
             match scheme {
@@ -746,7 +745,7 @@ impl<A: Api> Operations for Routes<A> {
         self: ::std::sync::Arc<Self>,
         req: ::honig::Request,
         call: OpCall<A>,
-    ) -> BoxFuture<'static, ::honig::Response> {
+    ) -> ::honig::BoxFuture<'static, ::honig::Response> {
         dispatch(self, req, call)
     }
 }
@@ -754,7 +753,7 @@ fn dispatch<A: Api>(
     routes: std::sync::Arc<Routes<A>>,
     req: ::honig::Request,
     call: OpCall<A>,
-) -> BoxFuture<'static, ::honig::Response> {
+) -> ::honig::BoxFuture<'static, ::honig::Response> {
     match call.operation() {
         Operation::Status => dispatch_0(0, routes, req, call),
         Operation::StatusCurrent => dispatch_0(1, routes, req, call),
@@ -811,7 +810,7 @@ fn dispatch_0<A: Api>(
     routes: std::sync::Arc<Routes<A>>,
     req: ::honig::Request,
     call: OpCall<A>,
-) -> BoxFuture<'static, ::honig::Response> {
+) -> ::honig::BoxFuture<'static, ::honig::Response> {
     match at {
         0 => Box::pin(call.serve(routes, Routes::api, req, status)),
         1 => Box::pin(call.serve(routes, Routes::api, req, status_current)),
@@ -845,7 +844,7 @@ fn dispatch_1<A: Api>(
     routes: std::sync::Arc<Routes<A>>,
     req: ::honig::Request,
     call: OpCall<A>,
-) -> BoxFuture<'static, ::honig::Response> {
+) -> ::honig::BoxFuture<'static, ::honig::Response> {
     match at {
         0 => Box::pin(call.serve(routes, Routes::api, req, get_auth)),
         1 => Box::pin(call.serve(routes, Routes::api, req, set_auth)),
@@ -873,7 +872,7 @@ fn dispatch_1<A: Api>(
     }
 }
 type OpCall<A> = Call<
-    Option<::honig::SatisfiedSecurity<<Routes<A> as Operations>::Value>>,
+    Option<::honig::SecurityRequirement<<Routes<A> as Operations>::Value>>,
     Operation,
 >;
 static STATUS_OP: OperationSpec = OperationSpec {

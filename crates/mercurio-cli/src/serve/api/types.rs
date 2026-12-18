@@ -3,8 +3,8 @@
 use ::honig::__private::{
     Bounds, Content, Counted, FirstFailure, InstanceLocation, Keyword, Kind, Pattern,
     Presence, char_count, check_len, check_pattern, check_range, check_required,
-    collect_violations, fail, fits_fields, no_branch, point_into, to_value, violation,
-    violation_of,
+    collect_violations, fail, fits_fields, no_branch, not_null, point_into,
+    required_nullable, to_value, violation, violation_of,
 };
 /// One string, or a list of them
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,25 +116,25 @@ impl From<InlineFile> for Attachment {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) url: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) base64: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) filename: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) mimetype: Option<String>,
     }
@@ -324,63 +324,63 @@ impl StatelessNotification {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) body: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) title: Option<String>,
         #[serde(rename = "type")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) type_: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) format: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) tag: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) tags: Option<String>,
         /// `template[NAME]=value` fields, or one `template=NAME=VALUE`
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) template: Option<std::collections::BTreeMap<String, String>>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attach: Option<Vec<String>>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attachment: Option<Vec<String>>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attachments: Option<Vec<String>>,
         #[serde(flatten)]
@@ -440,56 +440,56 @@ impl StatelessNotificationForm {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) body: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) title: Option<String>,
         #[serde(rename = "type")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) type_: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) format: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) tag: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) tags: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attach: Option<Vec<::honig::Binary>>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attachment: Option<Vec<::honig::Binary>>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attachments: Option<Vec<::honig::Binary>>,
         #[serde(flatten)]
@@ -551,7 +551,7 @@ impl StatelessNotificationMultipart {
     #[impls(Serialize, Deserialize)]
     #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
     pub(crate) struct NotifyResult {
-        #[serde(deserialize_with = "::honig::__private::required_nullable")]
+        #[serde(deserialize_with = "required_nullable")]
         pub(crate) error: Option<String>,
         /// \[level, time, message\] per log line; times in the configuration's `asset: timezone`, else the server's
         pub(crate) details: NotifyResultDetails,
@@ -581,7 +581,7 @@ impl StreamEvent {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) field: Option<String>,
     }
@@ -615,21 +615,21 @@ impl Error {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) reminders_enabled: Option<bool>,
         /// Whether the scheduler that sends reminders is running
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) scheduler_running: Option<bool>,
         /// The most `urls` a reminder may hold; 0 when it may be given none
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) reminder_urls_max: Option<i64>,
     }
@@ -738,7 +738,7 @@ impl From<Vec<ConfigEntry>> for ConfigList {
     #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
     pub(crate) struct ConfigEntry {
         pub(crate) key: String,
-        #[serde(deserialize_with = "::honig::__private::required_nullable")]
+        #[serde(deserialize_with = "required_nullable")]
         pub(crate) user: Option<String>,
         pub(crate) access: String,
     }
@@ -767,20 +767,20 @@ impl StoredConfig {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) urls: Option<Strings>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) config: Option<String>,
         /// `text`, `yaml`, or empty or `auto` to detect
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) format: Option<String>,
     }
@@ -802,19 +802,19 @@ impl AddConfiguration {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) urls: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) config: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) format: Option<String>,
     }
@@ -836,7 +836,7 @@ impl AddConfigurationForm {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) to: Option<String>,
     }
@@ -854,13 +854,13 @@ impl MoveConfiguration {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) from: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) to: Option<String>,
     }
@@ -881,20 +881,20 @@ impl MoveConfigurationForm {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) password: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) password_confirm: Option<String>,
         /// Empty keeps the current mode
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) access: Option<SetAuthAccess>,
     }
@@ -956,7 +956,7 @@ impl Changed {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) error: Option<String>,
         pub(crate) tags: Vec<String>,
@@ -994,21 +994,21 @@ impl AttachPreview {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) reason: Option<AttachRefusedReason>,
         /// The setting an administrator would change to allow it
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) setting: Option<AttachRefusedSetting>,
         /// A page explaining the refusal
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) help: Option<::honig::UriStr>,
     }
@@ -1106,40 +1106,40 @@ pub(crate) enum ReminderUnit {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) tz: Option<String>,
         /// One local date and time, such as `2026-12-25 09:00`
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) at: Option<String>,
         /// A repeating dateblock cron, such as `0 0 9 * * Mon-Fri`
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) cron: Option<ReminderWhenCron>,
         /// Read `cron` as a 5-field crontab entry
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) isc: Option<bool>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) holiday: Option<ReminderHoliday>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) every: Option<ReminderEvery>,
         /// Seconds added to every time (90 sends a 09:00 reminder at 09:01:30); left out when 0
@@ -1192,14 +1192,14 @@ impl Default for ReminderWhen {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) months: Option<Vec<ReminderEveryMonthsItem>>,
         /// Only on these weekdays; not with `months` or `years`. Weeks without days repeat on the start's weekday.
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) days: Option<Vec<ReminderEveryDaysItem>>,
     }
@@ -1231,7 +1231,7 @@ impl ReminderEvery {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) region: Option<String>,
         /// A holiday `name` from `/reminder/{key}/holidays`, such as `Christmas Day`
@@ -1283,7 +1283,7 @@ impl From<Vec<TagExpressionVariant1Item>> for TagExpression {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) name: Option<ReminderFieldsName>,
         #[serde(default = "ReminderFields::default_enabled")]
@@ -1294,21 +1294,21 @@ impl From<Vec<TagExpressionVariant1Item>> for TagExpression {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) title: Option<ReminderFieldsTitle>,
         /// Required unless attachments are sent
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) body: Option<ReminderFieldsBody>,
         #[serde(rename = "type")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) type_: Option<NotificationType>,
         #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
@@ -1327,7 +1327,7 @@ impl From<Vec<TagExpressionVariant1Item>> for TagExpression {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) when: Option<ReminderWhen>,
         /// A local date and time; a repeating reminder's own times start from it, before drift. A holiday takes only its year and time of day (or just `hh:mm`, `hh:mm:ss`), in the reminder's zone.
@@ -1343,40 +1343,40 @@ impl From<Vec<TagExpressionVariant1Item>> for TagExpression {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) skip: Option<Vec<ReminderFieldsSkipItem>>,
         /// Only when adding a one-off, the ID of the repeating reminder it stands in for at `occurrence`
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) series: Option<String>,
         /// With `series`, the UNIX time it replaces (added to that reminder's `skip`)
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) occurrence: Option<i64>,
         /// As on `/notify`: web addresses (checked when saved, downloaded at each send) and inline files. `{"file": "<name>"}` keeps a stored file the reminder has. Uploaded files are added to these.
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attach: Option<Vec<ReminderFieldsAttachItem>>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attachment: Option<Vec<serde_json::Value>>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attachments: Option<Vec<serde_json::Value>>,
     }
@@ -1449,7 +1449,7 @@ impl Default for ReminderFields {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) name: Option<NewReminderName>,
         #[serde(default = "NewReminder::default_enabled")]
@@ -1460,21 +1460,21 @@ impl Default for ReminderFields {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) title: Option<NewReminderTitle>,
         /// Required unless attachments are sent
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) body: Option<NewReminderBody>,
         #[serde(rename = "type")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) type_: Option<NotificationType>,
         #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
@@ -1493,7 +1493,7 @@ impl Default for ReminderFields {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) when: Option<ReminderWhen>,
         /// A local date and time; a repeating reminder's own times start from it, before drift. A holiday takes only its year and time of day (or just `hh:mm`, `hh:mm:ss`), in the reminder's zone.
@@ -1509,47 +1509,47 @@ impl Default for ReminderFields {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) skip: Option<Vec<NewReminderSkipItem>>,
         /// Only when adding a one-off, the ID of the repeating reminder it stands in for at `occurrence`
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) series: Option<String>,
         /// With `series`, the UNIX time it replaces (added to that reminder's `skip`)
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) occurrence: Option<i64>,
         /// As on `/notify`: web addresses (checked when saved, downloaded at each send) and inline files. `{"file": "<name>"}` keeps a stored file the reminder has. Uploaded files are added to these.
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attach: Option<Vec<NewReminderAttachItem>>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attachment: Option<Vec<serde_json::Value>>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attachments: Option<Vec<serde_json::Value>>,
         /// The new reminder's ID; adding again with one already saved answers with that reminder unchanged
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) id: Option<NewReminderId>,
     }
@@ -1624,7 +1624,7 @@ impl Default for NewReminder {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) name: Option<WholeReminderName>,
         #[serde(default = "WholeReminder::default_enabled")]
@@ -1635,21 +1635,21 @@ impl Default for NewReminder {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) title: Option<WholeReminderTitle>,
         /// Required unless attachments are sent
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) body: Option<WholeReminderBody>,
         #[serde(rename = "type")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) type_: Option<NotificationType>,
         #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
@@ -1679,40 +1679,40 @@ impl Default for NewReminder {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) skip: Option<Vec<WholeReminderSkipItem>>,
         /// Only when adding a one-off, the ID of the repeating reminder it stands in for at `occurrence`
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) series: Option<String>,
         /// With `series`, the UNIX time it replaces (added to that reminder's `skip`)
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) occurrence: Option<i64>,
         /// As on `/notify`: web addresses (checked when saved, downloaded at each send) and inline files. `{"file": "<name>"}` keeps a stored file the reminder has. Uploaded files are added to these.
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attach: Option<Vec<WholeReminderAttachItem>>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attachment: Option<Vec<serde_json::Value>>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attachments: Option<Vec<serde_json::Value>>,
     }
@@ -1759,13 +1759,13 @@ impl WholeReminder {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) reminder: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attach: Option<Vec<::honig::Binary>>,
         #[serde(flatten)]
@@ -1791,164 +1791,164 @@ impl ReminderMultipart {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) id: Option<ReminderFormId>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) name: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) enabled: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) title: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) body: Option<String>,
         #[serde(rename = "type")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) type_: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) format: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) tag: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) tags: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) urls: Option<Vec<String>>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attach: Option<Vec<String>>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) template: Option<std::collections::BTreeMap<String, String>>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) tz: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) at: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) every: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) interval: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) months: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) days: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) cron: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) isc: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) holiday: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) country: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) region: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) drift: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) start: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) until: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) count: Option<String>,
         #[serde(flatten)]
@@ -1999,25 +1999,25 @@ impl ReminderForm {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) file: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) url: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) filename: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) size: Option<i64>,
     }
@@ -2042,27 +2042,27 @@ impl ReminderAttachment {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) at: Option<i64>,
         /// When it was due; left out by older results
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) due: Option<i64>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) ok: Option<bool>,
         /// Why it was not sent: overdue by more than `APPRISE_REMINDER_GRACE`, paused after `APPRISE_REMINDER_IDLE_DAYS` without use, its own URLs no longer allowed by `APPRISE_REMINDER_URLS_MAX`, its configuration not found, its attachments unusable, or Apprise could not send it at all. A send some services refused has none.
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) reason: Option<ReminderLastReason>,
     }
@@ -2086,7 +2086,7 @@ impl ReminderLast {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) name: Option<ReminderName>,
         #[serde(default = "Reminder::default_enabled")]
@@ -2097,21 +2097,21 @@ impl ReminderLast {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) title: Option<ReminderTitle>,
         /// Required unless attachments are sent
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) body: Option<ReminderBody>,
         #[serde(rename = "type")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) type_: Option<NotificationType>,
         #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
@@ -2141,39 +2141,39 @@ impl ReminderLast {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) skip: Option<Vec<ReminderSkipItem>>,
         /// Only when adding a one-off, the ID of the repeating reminder it stands in for at `occurrence`
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) series: Option<String>,
         /// With `series`, the UNIX time it replaces (added to that reminder's `skip`)
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) occurrence: Option<i64>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attach: Option<ReminderAttachChecked>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attachment: Option<Vec<serde_json::Value>>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attachments: Option<Vec<serde_json::Value>>,
         pub(crate) id: ReminderId,
@@ -2181,21 +2181,21 @@ impl ReminderLast {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) owner: Option<ReminderOwner>,
         /// One ID per entry of `urls`, as `/json/urls` gives it; only when it holds URLs
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) url_ids: Option<Vec<String>>,
         /// How many times it has been due
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) runs: Option<i64>,
         /// When it is next due (UNIX time); `null` when nothing is left
@@ -2205,19 +2205,19 @@ impl ReminderLast {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) occurrences: Option<Vec<i64>>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) created: Option<i64>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) updated: Option<i64>,
     }
@@ -2368,34 +2368,34 @@ impl From<HolidaysHolidays> for Holidays {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) reminders: Option<i64>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) reminders_used: Option<i64>,
         /// Bytes of stored attachments allowed in all; 0 turns attachments off, web addresses included. Files the administrator adds count too, so the use may be above it.
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attach_size: Option<i64>,
         /// Bytes used, a file several reminders share counted once
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attach_used: Option<i64>,
         /// The limits the administrator set; the others are the server's defaults
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) custom: Option<Vec<ReminderLimitsCustomItem>>,
     }
@@ -2421,47 +2421,47 @@ impl ReminderLimits {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) min_interval: Option<i64>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) drift_min: Option<i64>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) drift_max: Option<i64>,
         /// The last year a holiday can be looked up
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) holiday_last_year: Option<i64>,
         /// The zone of a reminder that names none
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) timezone: Option<String>,
         /// The most times one preview lists
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) preview_max: Option<i64>,
         /// The most `urls` a reminder may hold; 0 when it may be given none
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) urls_max: Option<i64>,
     }
@@ -2555,7 +2555,7 @@ impl ReminderDiagnosticsResponse {
         /// The reminder as saved, without title and body, its URLs' secrets hidden. With `privacy`, `name` and a set `tag` read `(redacted)`, each URL keeps only its scheme, and each attachment only its `size` or scheme.
         pub(crate) reminder: std::collections::BTreeMap<String, serde_json::Value>,
         /// The next 5 times it is due; `null` when they cannot be worked out
-        #[serde(deserialize_with = "::honig::__private::required_nullable")]
+        #[serde(deserialize_with = "required_nullable")]
         pub(crate) upcoming: Option<Vec<::honig::DateTimeStr>>,
     }
 }
@@ -2629,46 +2629,46 @@ impl StatelessAlertWebhook {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) status: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) labels: Option<Labels>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) annotations: Option<Labels>,
         #[serde(rename = "startsAt")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) starts_at: Option<String>,
         #[serde(rename = "endsAt")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) ends_at: Option<String>,
         #[serde(rename = "generatorURL")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) generator_url: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) fingerprint: Option<String>,
         /// Grafana
@@ -2676,7 +2676,7 @@ impl StatelessAlertWebhook {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) silence_url: Option<String>,
         /// Grafana
@@ -2684,7 +2684,7 @@ impl StatelessAlertWebhook {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) dashboard_url: Option<String>,
         /// Grafana
@@ -2692,7 +2692,7 @@ impl StatelessAlertWebhook {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) panel_url: Option<String>,
         /// Grafana
@@ -2700,14 +2700,14 @@ impl StatelessAlertWebhook {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) value_string: Option<String>,
         /// Grafana
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) values: Option<std::collections::BTreeMap<String, serde_json::Value>>,
         #[serde(flatten)]
@@ -2805,7 +2805,7 @@ pub(crate) enum SetAuthAccess {
     #[impls(Serialize, Deserialize)]
     #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
     pub(crate) struct JsonUrlsUrlsItem {
-        #[serde(deserialize_with = "::honig::__private::required_nullable")]
+        #[serde(deserialize_with = "required_nullable")]
         pub(crate) id: Option<String>,
         pub(crate) service_name: String,
         pub(crate) enabled: bool,
@@ -2813,7 +2813,7 @@ pub(crate) enum SetAuthAccess {
         /// The same URL with its secrets hidden, from the same read
         pub(crate) privacy_url: String,
         /// 64 hexadecimal digits that change whenever the full URL or its template defaults do, telling nothing about either; `null` with `privacy`
-        #[serde(deserialize_with = "::honig::__private::required_nullable")]
+        #[serde(deserialize_with = "required_nullable")]
         pub(crate) fingerprint: Option<String>,
         pub(crate) retry: i64,
         pub(crate) optional: bool,
@@ -2938,18 +2938,18 @@ impl From<UrlFields> for ResolveUrlsVariant1Item {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) fields: Option<UrlFields>,
         /// The same fields with every one `/details` marks private hidden; given with `fields`
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) privacy_fields: Option<UrlFields>,
         /// The service's name; `null` when it does not load
-        #[serde(deserialize_with = "::honig::__private::required_nullable")]
+        #[serde(deserialize_with = "required_nullable")]
         pub(crate) service: Option<String>,
         /// The ID `/json/urls` gives the same URL; only when it loads
         #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
@@ -2959,14 +2959,14 @@ impl From<UrlFields> for ResolveUrlsVariant1Item {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) error: Option<String>,
         /// The required fields still empty, named as `/details` names them (such as `targets`). A URL may load and still miss one. Left out when the server's Apprise is too old to tell.
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) missing: Option<Vec<String>>,
     }
@@ -3496,7 +3496,7 @@ pub(crate) enum ReminderOwner {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) name: Option<KeyedReminderListRemindersItemName>,
         #[serde(default = "KeyedReminderListRemindersItem::default_enabled")]
@@ -3507,21 +3507,21 @@ pub(crate) enum ReminderOwner {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) title: Option<KeyedReminderListRemindersItemTitle>,
         /// Required unless attachments are sent
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) body: Option<KeyedReminderListRemindersItemBody>,
         #[serde(rename = "type")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) type_: Option<NotificationType>,
         #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
@@ -3551,39 +3551,39 @@ pub(crate) enum ReminderOwner {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) skip: Option<Vec<KeyedReminderListRemindersItemSkipItem>>,
         /// Only when adding a one-off, the ID of the repeating reminder it stands in for at `occurrence`
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) series: Option<String>,
         /// With `series`, the UNIX time it replaces (added to that reminder's `skip`)
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) occurrence: Option<i64>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attach: Option<KeyedReminderListRemindersItemAttachChecked>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attachment: Option<Vec<serde_json::Value>>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attachments: Option<Vec<serde_json::Value>>,
         pub(crate) id: KeyedReminderListRemindersItemId,
@@ -3591,21 +3591,21 @@ pub(crate) enum ReminderOwner {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) owner: Option<KeyedReminderListRemindersItemOwner>,
         /// One ID per entry of `urls`, as `/json/urls` gives it; only when it holds URLs
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) url_ids: Option<Vec<String>>,
         /// How many times it has been due
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) runs: Option<i64>,
         /// When it is next due (UNIX time); `null` when nothing is left
@@ -3615,19 +3615,19 @@ pub(crate) enum ReminderOwner {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) occurrences: Option<Vec<i64>>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) created: Option<i64>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) updated: Option<i64>,
         pub(crate) key: String,
@@ -3677,13 +3677,13 @@ impl HolidaysCountries {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) code: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) regions: Option<Vec<HolidaysCountriesCountriesItemRegionsItem>>,
     }
@@ -3701,7 +3701,7 @@ impl HolidaysCountriesCountriesItem {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) code: Option<String>,
         #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
@@ -3737,19 +3737,19 @@ impl HolidaysHolidays {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) date: Option<::honig::DateStr>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) name: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) label: Option<String>,
     }
@@ -3826,58 +3826,58 @@ impl SetReminderLimitsAttachSize {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) time: Option<::honig::DateTimeStr>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) tz: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) scheduler_running: Option<bool>,
         /// `APPRISE_REMINDER_GRACE`
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) grace: Option<i64>,
         /// `APPRISE_REMINDER_IDLE_DAYS`
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) idle_days: Option<i64>,
         /// `APPRISE_REMINDER_WORKERS`
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) workers: Option<i64>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) urls_allowed: Option<bool>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attach_allowed: Option<bool>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) auth_required: Option<bool>,
     }
@@ -4182,7 +4182,7 @@ pub(crate) type StatelessNotificationAllOf1 = Of1;
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) urls: Option<String>,
         #[serde(flatten)]
@@ -4210,7 +4210,7 @@ pub(crate) type StatelessNotificationMultipartAllOf1 = AllOf1;
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) urls: Option<Strings>,
         #[serde(flatten)]
@@ -4392,20 +4392,20 @@ impl From<Strings> for TemplateValuesVariants {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) body: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) title: Option<String>,
         #[serde(rename = "type")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) type_: Option<NotificationType>,
         #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
@@ -4413,37 +4413,37 @@ impl From<Strings> for TemplateValuesVariants {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) tag: Option<Strings>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) tags: Option<Strings>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) template: Option<TemplateValues>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attach: Option<Attachments>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attachment: Option<Attachments>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attachments: Option<Attachments>,
         #[serde(flatten)]
@@ -4479,20 +4479,20 @@ impl NotificationProperties {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) body: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) title: Option<String>,
         #[serde(rename = "type")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) type_: Option<NotificationType>,
         #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
@@ -4500,43 +4500,43 @@ impl NotificationProperties {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) tag: Option<Strings>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) tags: Option<Strings>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) template: Option<TemplateValues>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attach: Option<Attachments>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attachment: Option<Attachments>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attachments: Option<Attachments>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) urls: Option<Strings>,
         #[serde(flatten)]
@@ -4573,69 +4573,69 @@ impl StatelessNotificationProperties {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) body: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) title: Option<String>,
         #[serde(rename = "type")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) type_: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) format: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) tag: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) tags: Option<String>,
         /// `template[NAME]=value` fields, or one `template=NAME=VALUE`
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) template: Option<std::collections::BTreeMap<String, String>>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attach: Option<Vec<String>>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attachment: Option<Vec<String>>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attachments: Option<Vec<String>>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) urls: Option<String>,
         #[serde(flatten)]
@@ -4669,62 +4669,62 @@ impl StatelessNotificationFormProperties {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) body: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) title: Option<String>,
         #[serde(rename = "type")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) type_: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) format: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) tag: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) tags: Option<String>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attach: Option<Vec<::honig::Binary>>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attachment: Option<Vec<::honig::Binary>>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) attachments: Option<Vec<::honig::Binary>>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) urls: Option<String>,
         #[serde(flatten)]
@@ -4761,21 +4761,21 @@ impl StatelessNotificationMultipartProperties {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) version: Option<String>,
         #[serde(rename = "groupKey")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) group_key: Option<String>,
         #[serde(rename = "truncatedAlerts")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) truncated_alerts: Option<i64>,
         /// `firing` or `resolved`
@@ -4783,35 +4783,35 @@ impl StatelessNotificationMultipartProperties {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) receiver: Option<String>,
         #[serde(rename = "groupLabels")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) group_labels: Option<Labels>,
         #[serde(rename = "commonLabels")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) common_labels: Option<Labels>,
         #[serde(rename = "commonAnnotations")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) common_annotations: Option<Labels>,
         #[serde(rename = "externalURL")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) external_url: Option<String>,
         pub(crate) alerts: Vec<Alert>,
@@ -4819,35 +4819,35 @@ impl StatelessNotificationMultipartProperties {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) title: Option<String>,
         /// Grafana's notification message
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) message: Option<String>,
         /// Grafana's state
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) state: Option<String>,
         #[serde(rename = "orgId")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) org_id: Option<i64>,
         #[serde(rename = "type")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) type_: Option<NotificationType>,
         #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
@@ -4855,19 +4855,19 @@ impl StatelessNotificationMultipartProperties {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) tag: Option<Strings>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) tags: Option<Strings>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) template: Option<TemplateValues>,
         #[serde(flatten)]
@@ -4912,21 +4912,21 @@ impl AlertWebhookProperties {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) version: Option<String>,
         #[serde(rename = "groupKey")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) group_key: Option<String>,
         #[serde(rename = "truncatedAlerts")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) truncated_alerts: Option<i64>,
         /// `firing` or `resolved`
@@ -4934,35 +4934,35 @@ impl AlertWebhookProperties {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) receiver: Option<String>,
         #[serde(rename = "groupLabels")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) group_labels: Option<Labels>,
         #[serde(rename = "commonLabels")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) common_labels: Option<Labels>,
         #[serde(rename = "commonAnnotations")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) common_annotations: Option<Labels>,
         #[serde(rename = "externalURL")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) external_url: Option<String>,
         pub(crate) alerts: Vec<Alert>,
@@ -4970,35 +4970,35 @@ impl AlertWebhookProperties {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) title: Option<String>,
         /// Grafana's notification message
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) message: Option<String>,
         /// Grafana's state
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) state: Option<String>,
         #[serde(rename = "orgId")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) org_id: Option<i64>,
         #[serde(rename = "type")]
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) type_: Option<NotificationType>,
         #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
@@ -5006,25 +5006,25 @@ impl AlertWebhookProperties {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) tag: Option<Strings>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) tags: Option<Strings>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) template: Option<TemplateValues>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
+            deserialize_with = "not_null"
         )]
         pub(crate) urls: Option<Strings>,
         #[serde(flatten)]

@@ -257,5 +257,5 @@ pub(super) fn stream(
         Some((event, (rx, slot)))
     }))
     // The heartbeat above is the one apprise-api's clients know.
-    .no_heartbeat()
+    .no_keep_alive()
 }

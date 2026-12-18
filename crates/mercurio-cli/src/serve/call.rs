@@ -122,7 +122,7 @@ impl<'a> Call<'a> {
             json: wants_json(accept, &content_type),
             html: html_from.contains("text/*") || html_from.contains("text/html"),
             event_stream: accept.is_some_and(|a| a.split(',').any(|m| media_type(m) == "text/event-stream")),
-            remote: ctx.client_addr(),
+            remote: ctx.extension::<SocketAddr>().copied(),
             content_type,
             body_len: exchange.body_len(),
             exchange,

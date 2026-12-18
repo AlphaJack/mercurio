@@ -109,14 +109,14 @@ pub(crate) mod status {
         pub(crate) x_apprise_config_id: Option<types::ConfigIdHeader>,
         /// Present to run the checks again instead of reusing the last result
         pub(crate) force: Option<String>,
-        pub(crate) media: Media,
+        pub(crate) media_type: MediaType,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub(crate) enum Media {
+    pub(crate) enum MediaType {
         Plain,
         Json,
     }
-    impl Media {
+    impl MediaType {
         pub(crate) const ALL: [Self; 2] = [Self::Plain, Self::Json];
         #[must_use]
         pub(crate) const fn from_index(index: usize) -> Self {
@@ -281,7 +281,7 @@ pub(crate) mod status {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -303,7 +303,7 @@ pub(crate) mod status {
                 )?,
                 force: query_text(query, "force", "/query/force")
                     .and_then(|text| from_text(text, "/query/force"))?,
-                media: Media::from_index(media),
+                media_type: MediaType::from_index(media),
             })
         }
     }
@@ -437,14 +437,14 @@ pub(crate) mod status_current {
     pub(crate) const PATH: &str = "/status/@";
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub(crate) struct Params {
-        pub(crate) media: Media,
+        pub(crate) media_type: MediaType,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub(crate) enum Media {
+    pub(crate) enum MediaType {
         Plain,
         Json,
     }
-    impl Media {
+    impl MediaType {
         pub(crate) const ALL: [Self; 2] = [Self::Plain, Self::Json];
         #[must_use]
         pub(crate) const fn from_index(index: usize) -> Self {
@@ -596,7 +596,7 @@ pub(crate) mod status_current {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -611,7 +611,7 @@ pub(crate) mod status_current {
         ) -> Result<Self, ::honig::Rejection> {
             let DecoderInput { media, .. } = incoming;
             Ok(Self {
-                media: Media::from_index(media),
+                media_type: MediaType::from_index(media),
             })
         }
     }
@@ -731,14 +731,14 @@ pub(crate) mod status_key {
         pub(crate) key: types::Key,
         /// The Config ID outside the URL (kept out of access logs). It wins over the one in the path; an empty one is ignored.
         pub(crate) x_apprise_config_id: Option<types::ConfigIdHeader>,
-        pub(crate) media: Media,
+        pub(crate) media_type: MediaType,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub(crate) enum Media {
+    pub(crate) enum MediaType {
         Plain,
         Json,
     }
-    impl Media {
+    impl MediaType {
         pub(crate) const ALL: [Self; 2] = [Self::Plain, Self::Json];
         #[must_use]
         pub(crate) const fn from_index(index: usize) -> Self {
@@ -916,7 +916,7 @@ pub(crate) mod status_key {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -937,7 +937,7 @@ pub(crate) mod status_key {
                         .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
-                media: Media::from_index(media),
+                media_type: MediaType::from_index(media),
             })
         }
     }
@@ -1097,14 +1097,14 @@ pub(crate) mod details {
         pub(crate) x_apprise_config_id: Option<types::ConfigIdHeader>,
         /// A loose boolean: also list disabled services
         pub(crate) all: Option<String>,
-        pub(crate) media: Media,
+        pub(crate) media_type: MediaType,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub(crate) enum Media {
+    pub(crate) enum MediaType {
         Json,
         Html,
     }
-    impl Media {
+    impl MediaType {
         pub(crate) const ALL: [Self; 2] = [Self::Json, Self::Html];
         #[must_use]
         pub(crate) const fn from_index(index: usize) -> Self {
@@ -1272,7 +1272,7 @@ pub(crate) mod details {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -1294,7 +1294,7 @@ pub(crate) mod details {
                 )?,
                 all: query_text(query, "all", "/query/all")
                     .and_then(|text| from_text(text, "/query/all"))?,
-                media: Media::from_index(media),
+                media_type: MediaType::from_index(media),
             })
         }
     }
@@ -1528,7 +1528,7 @@ pub(crate) mod metrics {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -1623,16 +1623,16 @@ pub(crate) mod notify_stateless {
         /// `format`, `type`, `title`, `tag` and `stream` (a loose boolean) fill what the payload left out. `:src=dest` maps payload field `src` (or a `a.b[0]` path) to `dest`, `:src=` drops it, `:dest=value` sets it.
         pub(crate) query: Option<std::collections::BTreeMap<String, String>>,
         pub(crate) body: Option<Body>,
-        pub(crate) media: Media,
+        pub(crate) media_type: MediaType,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub(crate) enum Media {
+    pub(crate) enum MediaType {
         Plain,
         Html,
         Json,
         EventStream,
     }
-    impl Media {
+    impl MediaType {
         pub(crate) const ALL: [Self; 4] = [
             Self::Plain,
             Self::Html,
@@ -1951,7 +1951,7 @@ pub(crate) mod notify_stateless {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -2105,7 +2105,7 @@ pub(crate) mod notify_stateless {
                         },
                     )
                 },
-                media: Media::from_index(media),
+                media_type: MediaType::from_index(media),
             })
         }
     }
@@ -2434,16 +2434,16 @@ pub(crate) mod notify {
         /// `format`, `type`, `title`, `tag` and `stream` (a loose boolean) fill what the payload left out. `:src=dest` maps payload field `src` (or a `a.b[0]` path) to `dest`, `:src=` drops it, `:dest=value` sets it.
         pub(crate) query: Option<std::collections::BTreeMap<String, String>>,
         pub(crate) body: Option<Body>,
-        pub(crate) media: Media,
+        pub(crate) media_type: MediaType,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub(crate) enum Media {
+    pub(crate) enum MediaType {
         Plain,
         Html,
         Json,
         EventStream,
     }
-    impl Media {
+    impl MediaType {
         pub(crate) const ALL: [Self; 4] = [
             Self::Plain,
             Self::Html,
@@ -2762,7 +2762,7 @@ pub(crate) mod notify {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -2907,7 +2907,7 @@ pub(crate) mod notify {
                         },
                     )
                 },
-                media: Media::from_index(media),
+                media_type: MediaType::from_index(media),
             })
         }
     }
@@ -3206,14 +3206,14 @@ pub(crate) mod list_configs {
     pub(crate) const PATH: &str = "/cfg";
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub(crate) struct Params {
-        pub(crate) media: Media,
+        pub(crate) media_type: MediaType,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub(crate) enum Media {
+    pub(crate) enum MediaType {
         Plain,
         Json,
     }
-    impl Media {
+    impl MediaType {
         pub(crate) const ALL: [Self; 2] = [Self::Plain, Self::Json];
         #[must_use]
         pub(crate) const fn from_index(index: usize) -> Self {
@@ -3350,7 +3350,7 @@ pub(crate) mod list_configs {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -3365,7 +3365,7 @@ pub(crate) mod list_configs {
         ) -> Result<Self, ::honig::Rejection> {
             let DecoderInput { media, .. } = incoming;
             Ok(Self {
-                media: Media::from_index(media),
+                media_type: MediaType::from_index(media),
             })
         }
     }
@@ -3590,7 +3590,7 @@ pub(crate) mod config_current {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -3757,7 +3757,7 @@ pub(crate) mod config_current_post {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -3844,15 +3844,15 @@ pub(crate) mod config_alias {
         pub(crate) x_apprise_config_id: Option<types::ConfigIdHeader>,
         /// Read by nobody; clients send forms or JSON out of habit
         pub(crate) body: Option<::honig::Blob>,
-        pub(crate) media: Media,
+        pub(crate) media_type: MediaType,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub(crate) enum Media {
+    pub(crate) enum MediaType {
         Plain,
         Yaml,
         Json,
     }
-    impl Media {
+    impl MediaType {
         pub(crate) const ALL: [Self; 3] = [Self::Plain, Self::Yaml, Self::Json];
         #[must_use]
         pub(crate) const fn from_index(index: usize) -> Self {
@@ -4042,7 +4042,7 @@ pub(crate) mod config_alias {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -4064,7 +4064,7 @@ pub(crate) mod config_alias {
                         .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
-                body: if body.is_empty() && !stream.is_some()
+                body: if body.is_empty() && !stream.is_present()
                     && Message::header(req, "content-type").is_none()
                 {
                     None
@@ -4074,7 +4074,7 @@ pub(crate) mod config_alias {
                             .with_content_type(Message::content_type(req)),
                     )
                 },
-                media: Media::from_index(media),
+                media_type: MediaType::from_index(media),
             })
         }
     }
@@ -4244,15 +4244,15 @@ pub(crate) mod get_config_by_header {
         pub(crate) x_apprise_config_id: Option<types::ConfigIdHeader>,
         /// Read by nobody; clients send forms or JSON out of habit
         pub(crate) body: Option<::honig::Blob>,
-        pub(crate) media: Media,
+        pub(crate) media_type: MediaType,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub(crate) enum Media {
+    pub(crate) enum MediaType {
         Plain,
         Yaml,
         Json,
     }
-    impl Media {
+    impl MediaType {
         pub(crate) const ALL: [Self; 3] = [Self::Plain, Self::Yaml, Self::Json];
         #[must_use]
         pub(crate) const fn from_index(index: usize) -> Self {
@@ -4442,7 +4442,7 @@ pub(crate) mod get_config_by_header {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -4463,7 +4463,7 @@ pub(crate) mod get_config_by_header {
                         .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
-                body: if body.is_empty() && !stream.is_some()
+                body: if body.is_empty() && !stream.is_present()
                     && Message::header(req, "content-type").is_none()
                 {
                     None
@@ -4473,7 +4473,7 @@ pub(crate) mod get_config_by_header {
                             .with_content_type(Message::content_type(req)),
                     )
                 },
-                media: Media::from_index(media),
+                media_type: MediaType::from_index(media),
             })
         }
     }
@@ -4645,15 +4645,15 @@ pub(crate) mod get_config {
         pub(crate) x_apprise_config_id: Option<types::ConfigIdHeader>,
         /// Read by nobody; clients send forms or JSON out of habit
         pub(crate) body: Option<::honig::Blob>,
-        pub(crate) media: Media,
+        pub(crate) media_type: MediaType,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub(crate) enum Media {
+    pub(crate) enum MediaType {
         Plain,
         Yaml,
         Json,
     }
-    impl Media {
+    impl MediaType {
         pub(crate) const ALL: [Self; 3] = [Self::Plain, Self::Yaml, Self::Json];
         #[must_use]
         pub(crate) const fn from_index(index: usize) -> Self {
@@ -4843,7 +4843,7 @@ pub(crate) mod get_config {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -4865,7 +4865,7 @@ pub(crate) mod get_config {
                         .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
-                body: if body.is_empty() && !stream.is_some()
+                body: if body.is_empty() && !stream.is_present()
                     && Message::header(req, "content-type").is_none()
                 {
                     None
@@ -4875,7 +4875,7 @@ pub(crate) mod get_config {
                             .with_content_type(Message::content_type(req)),
                     )
                 },
-                media: Media::from_index(media),
+                media_type: MediaType::from_index(media),
             })
         }
     }
@@ -5045,14 +5045,14 @@ pub(crate) mod add_config_by_header {
         /// The Config ID outside the URL (kept out of access logs). It wins over the one in the path; an empty one is ignored.
         pub(crate) x_apprise_config_id: Option<types::ConfigIdHeader>,
         pub(crate) body: Option<Body>,
-        pub(crate) media: Media,
+        pub(crate) media_type: MediaType,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub(crate) enum Media {
+    pub(crate) enum MediaType {
         Plain,
         Json,
     }
-    impl Media {
+    impl MediaType {
         pub(crate) const ALL: [Self; 2] = [Self::Plain, Self::Json];
         #[must_use]
         pub(crate) const fn from_index(index: usize) -> Self {
@@ -5261,7 +5261,7 @@ pub(crate) mod add_config_by_header {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -5316,7 +5316,7 @@ pub(crate) mod add_config_by_header {
                         },
                     )
                 },
-                media: Media::from_index(media),
+                media_type: MediaType::from_index(media),
             })
         }
     }
@@ -5503,14 +5503,14 @@ pub(crate) mod add_config {
         /// The Config ID outside the URL (kept out of access logs). It wins over the one in the path; an empty one is ignored.
         pub(crate) x_apprise_config_id: Option<types::ConfigIdHeader>,
         pub(crate) body: Option<Body>,
-        pub(crate) media: Media,
+        pub(crate) media_type: MediaType,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub(crate) enum Media {
+    pub(crate) enum MediaType {
         Plain,
         Json,
     }
-    impl Media {
+    impl MediaType {
         pub(crate) const ALL: [Self; 2] = [Self::Plain, Self::Json];
         #[must_use]
         pub(crate) const fn from_index(index: usize) -> Self {
@@ -5719,7 +5719,7 @@ pub(crate) mod add_config {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -5775,7 +5775,7 @@ pub(crate) mod add_config {
                         },
                     )
                 },
-                media: Media::from_index(media),
+                media_type: MediaType::from_index(media),
             })
         }
     }
@@ -6119,7 +6119,7 @@ pub(crate) mod delete_config_by_header {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -6140,7 +6140,7 @@ pub(crate) mod delete_config_by_header {
                         .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
-                body: if body.is_empty() && !stream.is_some()
+                body: if body.is_empty() && !stream.is_present()
                     && Message::header(req, "content-type").is_none()
                 {
                     None
@@ -6453,7 +6453,7 @@ pub(crate) mod delete_config {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -6475,7 +6475,7 @@ pub(crate) mod delete_config {
                         .map(trimmed_header),
                     "/header/X-Apprise-Config-ID",
                 )?,
-                body: if body.is_empty() && !stream.is_some()
+                body: if body.is_empty() && !stream.is_present()
                     && Message::header(req, "content-type").is_none()
                 {
                     None
@@ -6627,14 +6627,14 @@ pub(crate) mod move_config_by_header {
         /// The Config ID outside the URL (kept out of access logs). It wins over the one in the path; an empty one is ignored.
         pub(crate) x_apprise_config_id: Option<types::ConfigIdHeader>,
         pub(crate) body: Option<Body>,
-        pub(crate) media: Media,
+        pub(crate) media_type: MediaType,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub(crate) enum Media {
+    pub(crate) enum MediaType {
         Plain,
         Json,
     }
-    impl Media {
+    impl MediaType {
         pub(crate) const ALL: [Self; 2] = [Self::Plain, Self::Json];
         #[must_use]
         pub(crate) const fn from_index(index: usize) -> Self {
@@ -6852,7 +6852,7 @@ pub(crate) mod move_config_by_header {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -6907,7 +6907,7 @@ pub(crate) mod move_config_by_header {
                         },
                     )
                 },
-                media: Media::from_index(media),
+                media_type: MediaType::from_index(media),
             })
         }
     }
@@ -7111,14 +7111,14 @@ pub(crate) mod move_config {
         /// The Config ID outside the URL (kept out of access logs). It wins over the one in the path; an empty one is ignored.
         pub(crate) x_apprise_config_id: Option<types::ConfigIdHeader>,
         pub(crate) body: Option<Body>,
-        pub(crate) media: Media,
+        pub(crate) media_type: MediaType,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub(crate) enum Media {
+    pub(crate) enum MediaType {
         Plain,
         Json,
     }
-    impl Media {
+    impl MediaType {
         pub(crate) const ALL: [Self; 2] = [Self::Plain, Self::Json];
         #[must_use]
         pub(crate) const fn from_index(index: usize) -> Self {
@@ -7336,7 +7336,7 @@ pub(crate) mod move_config {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -7392,7 +7392,7 @@ pub(crate) mod move_config {
                         },
                     )
                 },
-                media: Media::from_index(media),
+                media_type: MediaType::from_index(media),
             })
         }
     }
@@ -7733,7 +7733,7 @@ pub(crate) mod get_auth_by_header {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -7877,14 +7877,14 @@ pub(crate) mod set_auth_by_header {
         /// The Config ID outside the URL (kept out of access logs). It wins over the one in the path; an empty one is ignored.
         pub(crate) x_apprise_config_id: Option<types::ConfigIdHeader>,
         pub(crate) body: Option<types::SetAuth>,
-        pub(crate) media: Media,
+        pub(crate) media_type: MediaType,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub(crate) enum Media {
+    pub(crate) enum MediaType {
         Plain,
         Json,
     }
-    impl Media {
+    impl MediaType {
         pub(crate) const ALL: [Self; 2] = [Self::Plain, Self::Json];
         #[must_use]
         pub(crate) const fn from_index(index: usize) -> Self {
@@ -8068,7 +8068,7 @@ pub(crate) mod set_auth_by_header {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -8096,7 +8096,7 @@ pub(crate) mod set_auth_by_header {
                 } else {
                     Some(json_decode(Incoming, &body)?)
                 },
-                media: Media::from_index(media),
+                media_type: MediaType::from_index(media),
             })
         }
     }
@@ -8257,14 +8257,14 @@ pub(crate) mod delete_auth_by_header {
         pub(crate) x_apprise_config_id: Option<types::ConfigIdHeader>,
         /// A loose boolean: hand the user's reminders to the administrator instead of removing them
         pub(crate) keep_reminders: Option<String>,
-        pub(crate) media: Media,
+        pub(crate) media_type: MediaType,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub(crate) enum Media {
+    pub(crate) enum MediaType {
         Plain,
         Json,
     }
-    impl Media {
+    impl MediaType {
         pub(crate) const ALL: [Self; 2] = [Self::Plain, Self::Json];
         #[must_use]
         pub(crate) const fn from_index(index: usize) -> Self {
@@ -8448,7 +8448,7 @@ pub(crate) mod delete_auth_by_header {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -8474,7 +8474,7 @@ pub(crate) mod delete_auth_by_header {
                         "/query/keep_reminders",
                     )
                     .and_then(|text| from_text(text, "/query/keep_reminders"))?,
-                media: Media::from_index(media),
+                media_type: MediaType::from_index(media),
             })
         }
     }
@@ -8770,7 +8770,7 @@ pub(crate) mod auth_current {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -8898,14 +8898,14 @@ pub(crate) mod auth_current_post {
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub(crate) struct Params {
         pub(crate) body: Option<types::SetAuth>,
-        pub(crate) media: Media,
+        pub(crate) media_type: MediaType,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub(crate) enum Media {
+    pub(crate) enum MediaType {
         Plain,
         Json,
     }
-    impl Media {
+    impl MediaType {
         pub(crate) const ALL: [Self; 2] = [Self::Plain, Self::Json];
         #[must_use]
         pub(crate) const fn from_index(index: usize) -> Self {
@@ -9089,7 +9089,7 @@ pub(crate) mod auth_current_post {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -9112,7 +9112,7 @@ pub(crate) mod auth_current_post {
                 } else {
                     Some(json_decode(Incoming, &body)?)
                 },
-                media: Media::from_index(media),
+                media_type: MediaType::from_index(media),
             })
         }
     }
@@ -9271,14 +9271,14 @@ pub(crate) mod auth_current_delete {
     pub(crate) struct Params {
         /// A loose boolean: hand the user's reminders to the administrator instead of removing them
         pub(crate) keep_reminders: Option<String>,
-        pub(crate) media: Media,
+        pub(crate) media_type: MediaType,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub(crate) enum Media {
+    pub(crate) enum MediaType {
         Plain,
         Json,
     }
-    impl Media {
+    impl MediaType {
         pub(crate) const ALL: [Self; 2] = [Self::Plain, Self::Json];
         #[must_use]
         pub(crate) const fn from_index(index: usize) -> Self {
@@ -9462,7 +9462,7 @@ pub(crate) mod auth_current_delete {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -9483,7 +9483,7 @@ pub(crate) mod auth_current_delete {
                         "/query/keep_reminders",
                     )
                     .and_then(|text| from_text(text, "/query/keep_reminders"))?,
-                media: Media::from_index(media),
+                media_type: MediaType::from_index(media),
             })
         }
     }
@@ -9787,7 +9787,7 @@ pub(crate) mod get_auth {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -9935,14 +9935,14 @@ pub(crate) mod set_auth {
         /// The Config ID outside the URL (kept out of access logs). It wins over the one in the path; an empty one is ignored.
         pub(crate) x_apprise_config_id: Option<types::ConfigIdHeader>,
         pub(crate) body: Option<types::SetAuth>,
-        pub(crate) media: Media,
+        pub(crate) media_type: MediaType,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub(crate) enum Media {
+    pub(crate) enum MediaType {
         Plain,
         Json,
     }
-    impl Media {
+    impl MediaType {
         pub(crate) const ALL: [Self; 2] = [Self::Plain, Self::Json];
         #[must_use]
         pub(crate) const fn from_index(index: usize) -> Self {
@@ -10126,7 +10126,7 @@ pub(crate) mod set_auth {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -10155,7 +10155,7 @@ pub(crate) mod set_auth {
                 } else {
                     Some(json_decode(Incoming, &body)?)
                 },
-                media: Media::from_index(media),
+                media_type: MediaType::from_index(media),
             })
         }
     }
@@ -10319,14 +10319,14 @@ pub(crate) mod delete_auth {
         pub(crate) x_apprise_config_id: Option<types::ConfigIdHeader>,
         /// A loose boolean: hand the user's reminders to the administrator instead of removing them
         pub(crate) keep_reminders: Option<String>,
-        pub(crate) media: Media,
+        pub(crate) media_type: MediaType,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub(crate) enum Media {
+    pub(crate) enum MediaType {
         Plain,
         Json,
     }
-    impl Media {
+    impl MediaType {
         pub(crate) const ALL: [Self; 2] = [Self::Plain, Self::Json];
         #[must_use]
         pub(crate) const fn from_index(index: usize) -> Self {
@@ -10510,7 +10510,7 @@ pub(crate) mod delete_auth {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -10537,7 +10537,7 @@ pub(crate) mod delete_auth {
                         "/query/keep_reminders",
                     )
                     .and_then(|text| from_text(text, "/query/keep_reminders"))?,
-                media: Media::from_index(media),
+                media_type: MediaType::from_index(media),
             })
         }
     }
@@ -10863,7 +10863,7 @@ pub(crate) mod json_urls_by_header {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -11188,7 +11188,7 @@ pub(crate) mod json_urls {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -11583,7 +11583,7 @@ pub(crate) mod preview_attachment {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -11964,7 +11964,7 @@ pub(crate) mod resolve_by_header {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -12268,7 +12268,7 @@ pub(crate) mod resolve {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -12417,14 +12417,14 @@ pub(crate) mod list_all_reminders {
     pub(crate) struct Params {
         /// A loose boolean: show the reminders' own `urls` and attachment web addresses with their secrets hidden, as `/json/urls?privacy=1` does. Always hidden under `APPRISE_CONFIG_LOCK`, but for the administrator.
         pub(crate) privacy: Option<String>,
-        pub(crate) media: Media,
+        pub(crate) media_type: MediaType,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub(crate) enum Media {
+    pub(crate) enum MediaType {
         Json,
         Html,
     }
-    impl Media {
+    impl MediaType {
         pub(crate) const ALL: [Self; 2] = [Self::Json, Self::Html];
         #[must_use]
         pub(crate) const fn from_index(index: usize) -> Self {
@@ -12592,7 +12592,7 @@ pub(crate) mod list_all_reminders {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -12609,7 +12609,7 @@ pub(crate) mod list_all_reminders {
             Ok(Self {
                 privacy: query_text(query, "privacy", "/query/privacy")
                     .and_then(|text| from_text(text, "/query/privacy"))?,
-                media: Media::from_index(media),
+                media_type: MediaType::from_index(media),
             })
         }
     }
@@ -12918,7 +12918,7 @@ pub(crate) mod list_reminders_by_header {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -13104,14 +13104,14 @@ pub(crate) mod add_reminder_by_header {
         /// `${NAME}` values as URL-encoded pairs (`api_key=abc&room=ops`) when the payload has none
         pub(crate) x_apprise_template: Option<String>,
         pub(crate) body: Body,
-        pub(crate) media: Media,
+        pub(crate) media_type: MediaType,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub(crate) enum Media {
+    pub(crate) enum MediaType {
         Plain,
         Json,
     }
-    impl Media {
+    impl MediaType {
         pub(crate) const ALL: [Self; 2] = [Self::Plain, Self::Json];
         #[must_use]
         pub(crate) const fn from_index(index: usize) -> Self {
@@ -13366,7 +13366,7 @@ pub(crate) mod add_reminder_by_header {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -13445,7 +13445,7 @@ pub(crate) mod add_reminder_by_header {
                 } else {
                     Body::Json(Box::new(json_decode(Incoming, &body)?))
                 },
-                media: Media::from_index(media),
+                media_type: MediaType::from_index(media),
             })
         }
     }
@@ -13846,7 +13846,7 @@ pub(crate) mod list_reminders {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -14036,14 +14036,14 @@ pub(crate) mod add_reminder {
         /// `${NAME}` values as URL-encoded pairs (`api_key=abc&room=ops`) when the payload has none
         pub(crate) x_apprise_template: Option<String>,
         pub(crate) body: Body,
-        pub(crate) media: Media,
+        pub(crate) media_type: MediaType,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub(crate) enum Media {
+    pub(crate) enum MediaType {
         Plain,
         Json,
     }
-    impl Media {
+    impl MediaType {
         pub(crate) const ALL: [Self; 2] = [Self::Plain, Self::Json];
         #[must_use]
         pub(crate) const fn from_index(index: usize) -> Self {
@@ -14298,7 +14298,7 @@ pub(crate) mod add_reminder {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -14378,7 +14378,7 @@ pub(crate) mod add_reminder {
                 } else {
                     Body::Json(Box::new(json_decode(Incoming, &body)?))
                 },
-                media: Media::from_index(media),
+                media_type: MediaType::from_index(media),
             })
         }
     }
@@ -14787,7 +14787,7 @@ pub(crate) mod preview_reminder {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -15126,7 +15126,7 @@ pub(crate) mod reminder_holidays {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -15444,7 +15444,7 @@ pub(crate) mod reminder_limits {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -15803,7 +15803,7 @@ pub(crate) mod set_reminder_limits {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -16165,7 +16165,7 @@ pub(crate) mod get_reminder {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -16352,14 +16352,14 @@ pub(crate) mod replace_reminder {
         /// `${NAME}` values as URL-encoded pairs (`api_key=abc&room=ops`) when the payload has none
         pub(crate) x_apprise_template: Option<String>,
         pub(crate) body: Body,
-        pub(crate) media: Media,
+        pub(crate) media_type: MediaType,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub(crate) enum Media {
+    pub(crate) enum MediaType {
         Plain,
         Json,
     }
-    impl Media {
+    impl MediaType {
         pub(crate) const ALL: [Self; 2] = [Self::Plain, Self::Json];
         #[must_use]
         pub(crate) const fn from_index(index: usize) -> Self {
@@ -16614,7 +16614,7 @@ pub(crate) mod replace_reminder {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -16695,7 +16695,7 @@ pub(crate) mod replace_reminder {
                 } else {
                     Body::Json(Box::new(json_decode(Incoming, &body)?))
                 },
-                media: Media::from_index(media),
+                media_type: MediaType::from_index(media),
             })
         }
     }
@@ -17086,7 +17086,7 @@ pub(crate) mod delete_reminder {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -17265,14 +17265,14 @@ pub(crate) mod change_reminder {
         /// `${NAME}` values as URL-encoded pairs (`api_key=abc&room=ops`) when the payload has none
         pub(crate) x_apprise_template: Option<String>,
         pub(crate) body: Body,
-        pub(crate) media: Media,
+        pub(crate) media_type: MediaType,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub(crate) enum Media {
+    pub(crate) enum MediaType {
         Plain,
         Json,
     }
-    impl Media {
+    impl MediaType {
         pub(crate) const ALL: [Self; 2] = [Self::Plain, Self::Json];
         #[must_use]
         pub(crate) const fn from_index(index: usize) -> Self {
@@ -17527,7 +17527,7 @@ pub(crate) mod change_reminder {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -17608,7 +17608,7 @@ pub(crate) mod change_reminder {
                 } else {
                     Body::Json(Box::new(json_decode(Incoming, &body)?))
                 },
-                media: Media::from_index(media),
+                media_type: MediaType::from_index(media),
             })
         }
     }
@@ -17844,16 +17844,16 @@ pub(crate) mod test_reminder {
         pub(crate) x_apprise_log_level: Option<types::LogLevel>,
         /// A loose boolean: stream the logs live
         pub(crate) stream: Option<String>,
-        pub(crate) media: Media,
+        pub(crate) media_type: MediaType,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub(crate) enum Media {
+    pub(crate) enum MediaType {
         Plain,
         Html,
         Json,
         EventStream,
     }
-    impl Media {
+    impl MediaType {
         pub(crate) const ALL: [Self; 4] = [
             Self::Plain,
             Self::Html,
@@ -18100,7 +18100,7 @@ pub(crate) mod test_reminder {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();
@@ -18129,7 +18129,7 @@ pub(crate) mod test_reminder {
                 )?,
                 stream: query_text(query, "stream", "/query/stream")
                     .and_then(|text| from_text(text, "/query/stream"))?,
-                media: Media::from_index(media),
+                media_type: MediaType::from_index(media),
             })
         }
     }
@@ -18528,7 +18528,7 @@ pub(crate) mod reminder_diagnostics {
     >;
     #[must_use]
     pub(crate) fn security<A: super::Schemes>(
-        passed: Option<::honig::SatisfiedSecurity<super::SchemeValue<A>>>,
+        passed: Option<::honig::SecurityRequirement<super::SchemeValue<A>>>,
     ) -> Option<Security<A>> {
         let Some(passed) = passed else { return Some(Security::Anonymous) };
         let mut values = passed.values.into_iter();

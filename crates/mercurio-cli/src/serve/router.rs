@@ -340,7 +340,7 @@ fn authorize(server: &Server, mut req: OperationRequest) -> Result<OperationRequ
     let name = honig::Operation::name(req.operation());
     let exchange = Exchange::current();
     exchange.operation.set(Some(req.operation()));
-    exchange.set_note("remote", honig::client_addr(&*req).map(|p| p.ip().to_string()));
+    exchange.set_note("remote", req.extensions().get::<SocketAddr>().map(|p| p.ip().to_string()));
     let auth = &server.s.auth;
     let credentials = api::server::credentials(&req).into_iter().next().map(|c| match c {
         api::server::Credential::BasicAuth { user, password } => (user.trim().to_owned(), password.to_owned()),
@@ -431,7 +431,7 @@ pub(super) fn error_response(rejection: api::RejectedRequest) -> api::Response {
         api::Rejection::Encode(e) => Fault::new(500, e),
         // `Rejection` is non-exhaustive: one that honig adds later answers with its own status and detail too.
         other @ (api::Rejection::NotAcceptable(_) | api::Rejection::UnsupportedMediaType(..) | _) => {
-            Fault::new(other.status().as_u16(), other.detail().unwrap_or_default())
+            Fault::new(other.status().as_u16(), message)
         }
     };
     let mut r = error_body(json, fault.status, &fault.message, fault.field);
