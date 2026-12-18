@@ -380,7 +380,7 @@ pub(crate) trait Api: Send + Sync + Sized + 'static {
         _ = req;
         std::future::ready(Err(not_implemented()))
     }
-    /// Administrator only; the limits hold for everyone else. A field left out keeps its value, and `null` puts back the default (`APPRISE_REMINDER_MAX` reminders, `APPRISE_REMINDER_ATTACH_QUOTA` bytes).
+    /// Only a signed-in administrator, so nobody while logins are off; the limits hold for everyone else. A field left out keeps its value, and `null` puts back the default (`APPRISE_REMINDER_MAX` reminders, `APPRISE_REMINDER_ATTACH_QUOTA` bytes).
     fn set_reminder_limits(
         &self,
         req: ops::set_reminder_limits::Request<Self>,

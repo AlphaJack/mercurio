@@ -124,6 +124,6 @@ actions:
 
   # The web UI's login.
   - {target: "$.security[?@.webCookie]", remove: true}
-  - {target: "$.security[?@.webHeader]", remove: true}
   - {target: "$.components.securitySchemes.webCookie", remove: true}
-  - {target: "$.components.securitySchemes.webHeader", remove: true}
+  - {target: "$.components.responses.LoginRedirect", remove: true}
+  - {target: "$..responses['302']", remove: true}
