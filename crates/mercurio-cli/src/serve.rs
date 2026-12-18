@@ -446,7 +446,7 @@ mod tests {
         assert_eq!(send(&app, form("/add/k1", "urls=json://localhost")).await.0, StatusCode::OK);
         let (status, _, body) = send(&app, form("/get/k1", "")).await;
         assert_eq!((status, body.as_str()), (StatusCode::OK, "json://localhost"));
-        assert_eq!(send(&app, form("/del/k1", "")).await.0, StatusCode::OK);
+        assert_eq!(send(&app, form("/del/k1", "")).await.0, StatusCode::NO_CONTENT);
         assert_eq!(send(&app, form("/get/k1", "")).await.0, StatusCode::NO_CONTENT);
     }
 
