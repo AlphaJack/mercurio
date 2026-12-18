@@ -1675,7 +1675,7 @@ pub(crate) mod notify_stateless {
     }
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub(crate) enum Response {
-        /// Sent; the logs of the call
+        /// Sent; the logs of the call, live as Server-Sent Events whenever `Accept` lists `text/event-stream` (whatever its `q`) or `?stream=` is true
         Ok {
             body: OkBody,
             /// `no-cache` on a live stream
@@ -2486,7 +2486,7 @@ pub(crate) mod notify {
     }
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub(crate) enum Response {
-        /// Sent; the logs of the call
+        /// Sent; the logs of the call, live as Server-Sent Events whenever `Accept` lists `text/event-stream` (whatever its `q`) or `?stream=` is true
         Ok {
             body: OkBody,
             /// `no-cache` on a live stream
@@ -3696,8 +3696,6 @@ pub(crate) mod config_current_post {
     pub(crate) const PATH: &str = "/cfg/@";
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub(crate) enum Response {
-        /// To the configuration page
-        Found,
         /// Why the request failed
         BadRequest(BadRequestBody),
         /// Credentials are missing or wrong
@@ -3706,7 +3704,6 @@ pub(crate) mod config_current_post {
     impl std::fmt::Display for Response {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             match self {
-                Self::Found => f.write_str("status 302 (Found)"),
                 Self::BadRequest(..) => f.write_str("status 400 (BadRequest)"),
                 Self::Unauthorized { .. } => f.write_str("status 401 (Unauthorized)"),
             }
@@ -3776,7 +3773,6 @@ pub(crate) mod config_current_post {
         ) -> Result<::honig::Response, ::honig::ClientError> {
             Ok(
                 match self {
-                    Self::Found => new_response(http::StatusCode::FOUND),
                     Self::BadRequest(body) => {
                         let mut r = new_response(http::StatusCode::BAD_REQUEST);
                         match body {
@@ -15599,7 +15595,7 @@ pub(crate) mod reminder_limits {
         }
     }
 }
-/// Administrator only; the limits hold for everyone else. A field left out keeps its value, and `null` puts back the default (`APPRISE_REMINDER_MAX` reminders, `APPRISE_REMINDER_ATTACH_QUOTA` bytes).
+/// Only a signed-in administrator, so nobody while logins are off; the limits hold for everyone else. A field left out keeps its value, and `null` puts back the default (`APPRISE_REMINDER_MAX` reminders, `APPRISE_REMINDER_ATTACH_QUOTA` bytes).
 pub(crate) mod set_reminder_limits {
     use ::honig::__private::{
         DecodeRequest, DecoderInput, EncodeResponse, Incoming, JsonText, Message,
@@ -15628,7 +15624,7 @@ pub(crate) mod set_reminder_limits {
         BadRequest(BadRequestBody),
         /// Credentials are missing or wrong
         Unauthorized { body: UnauthorizedBody, www_authenticate: String },
-        /// The caller is not the administrator, or the configuration is `disabled`
+        /// The caller is not a signed-in administrator, or the configuration is `disabled`
         Forbidden(ForbiddenBody),
         /// Why the request failed
         NotFound(NotFoundBody),
@@ -15661,7 +15657,7 @@ pub(crate) mod set_reminder_limits {
         BadRequest(BadRequestBody),
         /// Credentials are missing or wrong
         Unauthorized { body: UnauthorizedBody, www_authenticate: String },
-        /// The caller is not the administrator, or the configuration is `disabled`
+        /// The caller is not a signed-in administrator, or the configuration is `disabled`
         Forbidden(ForbiddenBody),
         /// Why the request failed
         NotFound(NotFoundBody),
@@ -16382,8 +16378,8 @@ pub(crate) mod replace_reminder {
     }
     #[derive(Debug, Clone, PartialEq)]
     pub(crate) enum Body {
-        Json(types::WholeReminder),
-        XWwwFormUrlencoded(types::ReminderForm),
+        Json(Box<types::WholeReminder>),
+        XWwwFormUrlencoded(Box<types::ReminderForm>),
         FormData(types::ReminderMultipart),
     }
     #[derive(Debug, Clone, PartialEq)]
@@ -16672,20 +16668,22 @@ pub(crate) mod replace_reminder {
                     "application/x-www-form-urlencoded",
                 ) {
                     Body::XWwwFormUrlencoded(
-                        form_decode_styled(
-                            Incoming,
-                            &body,
-                            &[
-                                (
-                                    "template",
-                                    Style::DeepObject,
-                                    Shape::Object,
-                                    Explode(true),
-                                ),
-                                ("urls", Style::Form, Shape::Array, Explode(true)),
-                                ("attach", Style::Form, Shape::Array, Explode(true)),
-                            ],
-                        )?,
+                        Box::new(
+                            form_decode_styled(
+                                Incoming,
+                                &body,
+                                &[
+                                    (
+                                        "template",
+                                        Style::DeepObject,
+                                        Shape::Object,
+                                        Explode(true),
+                                    ),
+                                    ("urls", Style::Form, Shape::Array, Explode(true)),
+                                    ("attach", Style::Form, Shape::Array, Explode(true)),
+                                ],
+                            )?,
+                        ),
                     )
                 } else if media_matches(
                     Message::content_type(req),
@@ -16695,7 +16693,7 @@ pub(crate) mod replace_reminder {
                         multipart_decode(Incoming, Message::content_type(req), body)?,
                     )
                 } else {
-                    Body::Json(json_decode(Incoming, &body)?)
+                    Body::Json(Box::new(json_decode(Incoming, &body)?))
                 },
                 media: Media::from_index(media),
             })
@@ -17293,8 +17291,8 @@ pub(crate) mod change_reminder {
     }
     #[derive(Debug, Clone, PartialEq)]
     pub(crate) enum Body {
-        Json(types::ReminderFields),
-        XWwwFormUrlencoded(types::ReminderForm),
+        Json(Box<types::ReminderFields>),
+        XWwwFormUrlencoded(Box<types::ReminderForm>),
         FormData(types::ReminderMultipart),
     }
     #[derive(Debug, Clone, PartialEq)]
@@ -17583,20 +17581,22 @@ pub(crate) mod change_reminder {
                     "application/x-www-form-urlencoded",
                 ) {
                     Body::XWwwFormUrlencoded(
-                        form_decode_styled(
-                            Incoming,
-                            &body,
-                            &[
-                                (
-                                    "template",
-                                    Style::DeepObject,
-                                    Shape::Object,
-                                    Explode(true),
-                                ),
-                                ("urls", Style::Form, Shape::Array, Explode(true)),
-                                ("attach", Style::Form, Shape::Array, Explode(true)),
-                            ],
-                        )?,
+                        Box::new(
+                            form_decode_styled(
+                                Incoming,
+                                &body,
+                                &[
+                                    (
+                                        "template",
+                                        Style::DeepObject,
+                                        Shape::Object,
+                                        Explode(true),
+                                    ),
+                                    ("urls", Style::Form, Shape::Array, Explode(true)),
+                                    ("attach", Style::Form, Shape::Array, Explode(true)),
+                                ],
+                            )?,
+                        ),
                     )
                 } else if media_matches(
                     Message::content_type(req),
@@ -17606,7 +17606,7 @@ pub(crate) mod change_reminder {
                         multipart_decode(Incoming, Message::content_type(req), body)?,
                     )
                 } else {
-                    Body::Json(json_decode(Incoming, &body)?)
+                    Body::Json(Box::new(json_decode(Incoming, &body)?))
                 },
                 media: Media::from_index(media),
             })

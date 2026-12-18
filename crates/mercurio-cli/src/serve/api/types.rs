@@ -1288,11 +1288,9 @@ impl From<Vec<TagExpressionVariant1Item>> for TagExpression {
         pub(crate) name: Option<ReminderFieldsName>,
         #[serde(default = "ReminderFields::default_enabled")]
         pub(crate) enabled: bool,
-        /// On a change, `null` clears how the last send went. The result as listed clears it only while it is still the latest; a newer one is a `400` and stays.
+        /// How the latest send went; `null` before the first. On a change, `null` clears it, and the result as listed clears it only while it is still the latest (a newer one is a `400` and stays).
         #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
-        pub(crate) last: ::honig::Nullable<
-            std::collections::BTreeMap<String, serde_json::Value>,
-        >,
+        pub(crate) last: ::honig::Nullable<ReminderLast>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
@@ -1315,18 +1313,11 @@ impl From<Vec<TagExpressionVariant1Item>> for TagExpression {
         pub(crate) type_: Option<NotificationType>,
         #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
         pub(crate) format: ::honig::Nullable<NotificationFormat>,
-        #[serde(
-            default,
-            skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
-        )]
-        pub(crate) tag: Option<TagExpression>,
-        #[serde(
-            default,
-            skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
-        )]
-        pub(crate) tags: Option<TagExpression>,
+        /// `null` for none
+        #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
+        pub(crate) tag: ::honig::Nullable<ReminderFieldsTag>,
+        #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
+        pub(crate) tags: ::honig::Nullable<ReminderFieldsTags>,
         /// Apprise URLs to send to, as on `/notify`, every one of them. With no `tag` key they are sent to alone; with a `tag`, the configuration's URLs it picks too; with `tag` `null` or empty, the configuration's untagged ones (the tag is saved as `""`). Each must load, at most `APPRISE_REMINDER_URLS_MAX` (`reminder_urls_max` in `/status`). New ones are refused when stateless mode is off; ones already held stay and are sent to, but not while `APPRISE_REMINDER_URLS_MAX` is 0. A reminder that would reach no service is refused, and one that sends only to its own URLs needs no stored configuration. `@<id>` keeps a URL the reminder holds by its ID (from `url_ids`); a new reminder may name so any URL this configuration's reminders hold.
         #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
         pub(crate) urls: ::honig::Nullable<ReminderFieldsUrls>,
@@ -1401,8 +1392,8 @@ impl ReminderFields {
             body: None,
             type_: None,
             format: ::honig::Nullable::Absent,
-            tag: None,
-            tags: None,
+            tag: ::honig::Nullable::Absent,
+            tags: ::honig::Nullable::Absent,
             urls: ::honig::Nullable::Absent,
             template: ::honig::Nullable::Absent,
             when: None,
@@ -1428,15 +1419,13 @@ impl Default for ReminderFields {
         Self {
             name: <Option<ReminderFieldsName>>::default(),
             enabled: Self::default_enabled(),
-            last: <::honig::Nullable<
-                std::collections::BTreeMap<String, serde_json::Value>,
-            >>::default(),
+            last: <::honig::Nullable<ReminderLast>>::default(),
             title: <Option<ReminderFieldsTitle>>::default(),
             body: <Option<ReminderFieldsBody>>::default(),
             type_: <Option<NotificationType>>::default(),
             format: <::honig::Nullable<NotificationFormat>>::default(),
-            tag: <Option<TagExpression>>::default(),
-            tags: <Option<TagExpression>>::default(),
+            tag: <::honig::Nullable<ReminderFieldsTag>>::default(),
+            tags: <::honig::Nullable<ReminderFieldsTags>>::default(),
             urls: <::honig::Nullable<ReminderFieldsUrls>>::default(),
             template: <::honig::Nullable<ReminderFieldsTemplate>>::default(),
             when: <Option<ReminderWhen>>::default(),
@@ -1465,11 +1454,9 @@ impl Default for ReminderFields {
         pub(crate) name: Option<NewReminderName>,
         #[serde(default = "NewReminder::default_enabled")]
         pub(crate) enabled: bool,
-        /// On a change, `null` clears how the last send went. The result as listed clears it only while it is still the latest; a newer one is a `400` and stays.
+        /// How the latest send went; `null` before the first. On a change, `null` clears it, and the result as listed clears it only while it is still the latest (a newer one is a `400` and stays).
         #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
-        pub(crate) last: ::honig::Nullable<
-            std::collections::BTreeMap<String, serde_json::Value>,
-        >,
+        pub(crate) last: ::honig::Nullable<ReminderLast>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
@@ -1492,18 +1479,11 @@ impl Default for ReminderFields {
         pub(crate) type_: Option<NotificationType>,
         #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
         pub(crate) format: ::honig::Nullable<NotificationFormat>,
-        #[serde(
-            default,
-            skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
-        )]
-        pub(crate) tag: Option<TagExpression>,
-        #[serde(
-            default,
-            skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
-        )]
-        pub(crate) tags: Option<TagExpression>,
+        /// `null` for none
+        #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
+        pub(crate) tag: ::honig::Nullable<NewReminderTag>,
+        #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
+        pub(crate) tags: ::honig::Nullable<NewReminderTags>,
         /// Apprise URLs to send to, as on `/notify`, every one of them. With no `tag` key they are sent to alone; with a `tag`, the configuration's URLs it picks too; with `tag` `null` or empty, the configuration's untagged ones (the tag is saved as `""`). Each must load, at most `APPRISE_REMINDER_URLS_MAX` (`reminder_urls_max` in `/status`). New ones are refused when stateless mode is off; ones already held stay and are sent to, but not while `APPRISE_REMINDER_URLS_MAX` is 0. A reminder that would reach no service is refused, and one that sends only to its own URLs needs no stored configuration. `@<id>` keeps a URL the reminder holds by its ID (from `url_ids`); a new reminder may name so any URL this configuration's reminders hold.
         #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
         pub(crate) urls: ::honig::Nullable<NewReminderUrls>,
@@ -1585,8 +1565,8 @@ impl NewReminder {
             body: None,
             type_: None,
             format: ::honig::Nullable::Absent,
-            tag: None,
-            tags: None,
+            tag: ::honig::Nullable::Absent,
+            tags: ::honig::Nullable::Absent,
             urls: ::honig::Nullable::Absent,
             template: ::honig::Nullable::Absent,
             when: None,
@@ -1613,15 +1593,13 @@ impl Default for NewReminder {
         Self {
             name: <Option<NewReminderName>>::default(),
             enabled: Self::default_enabled(),
-            last: <::honig::Nullable<
-                std::collections::BTreeMap<String, serde_json::Value>,
-            >>::default(),
+            last: <::honig::Nullable<ReminderLast>>::default(),
             title: <Option<NewReminderTitle>>::default(),
             body: <Option<NewReminderBody>>::default(),
             type_: <Option<NotificationType>>::default(),
             format: <::honig::Nullable<NotificationFormat>>::default(),
-            tag: <Option<TagExpression>>::default(),
-            tags: <Option<TagExpression>>::default(),
+            tag: <::honig::Nullable<NewReminderTag>>::default(),
+            tags: <::honig::Nullable<NewReminderTags>>::default(),
             urls: <::honig::Nullable<NewReminderUrls>>::default(),
             template: <::honig::Nullable<NewReminderTemplate>>::default(),
             when: <Option<ReminderWhen>>::default(),
@@ -1651,11 +1629,9 @@ impl Default for NewReminder {
         pub(crate) name: Option<WholeReminderName>,
         #[serde(default = "WholeReminder::default_enabled")]
         pub(crate) enabled: bool,
-        /// On a change, `null` clears how the last send went. The result as listed clears it only while it is still the latest; a newer one is a `400` and stays.
+        /// How the latest send went; `null` before the first. On a change, `null` clears it, and the result as listed clears it only while it is still the latest (a newer one is a `400` and stays).
         #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
-        pub(crate) last: ::honig::Nullable<
-            std::collections::BTreeMap<String, serde_json::Value>,
-        >,
+        pub(crate) last: ::honig::Nullable<ReminderLast>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
@@ -1678,18 +1654,11 @@ impl Default for NewReminder {
         pub(crate) type_: Option<NotificationType>,
         #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
         pub(crate) format: ::honig::Nullable<NotificationFormat>,
-        #[serde(
-            default,
-            skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
-        )]
-        pub(crate) tag: Option<TagExpression>,
-        #[serde(
-            default,
-            skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
-        )]
-        pub(crate) tags: Option<TagExpression>,
+        /// `null` for none
+        #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
+        pub(crate) tag: ::honig::Nullable<WholeReminderTag>,
+        #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
+        pub(crate) tags: ::honig::Nullable<WholeReminderTags>,
         /// Apprise URLs to send to, as on `/notify`, every one of them. With no `tag` key they are sent to alone; with a `tag`, the configuration's URLs it picks too; with `tag` `null` or empty, the configuration's untagged ones (the tag is saved as `""`). Each must load, at most `APPRISE_REMINDER_URLS_MAX` (`reminder_urls_max` in `/status`). New ones are refused when stateless mode is off; ones already held stay and are sent to, but not while `APPRISE_REMINDER_URLS_MAX` is 0. A reminder that would reach no service is refused, and one that sends only to its own URLs needs no stored configuration. `@<id>` keeps a URL the reminder holds by its ID (from `url_ids`); a new reminder may name so any URL this configuration's reminders hold.
         #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
         pub(crate) urls: ::honig::Nullable<WholeReminderUrls>,
@@ -1759,8 +1728,8 @@ impl WholeReminder {
             body: None,
             type_: None,
             format: ::honig::Nullable::Absent,
-            tag: None,
-            tags: None,
+            tag: ::honig::Nullable::Absent,
+            tags: ::honig::Nullable::Absent,
             urls: ::honig::Nullable::Absent,
             template: ::honig::Nullable::Absent,
             when,
@@ -2122,12 +2091,9 @@ impl ReminderLast {
         pub(crate) name: Option<ReminderName>,
         #[serde(default = "Reminder::default_enabled")]
         pub(crate) enabled: bool,
-        #[serde(
-            default,
-            skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
-        )]
-        pub(crate) last: Option<ReminderLast2>,
+        /// How the latest send went; `null` before the first. On a change, `null` clears it, and the result as listed clears it only while it is still the latest (a newer one is a `400` and stays).
+        #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
+        pub(crate) last: ::honig::Nullable<ReminderLast>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
@@ -2150,18 +2116,11 @@ impl ReminderLast {
         pub(crate) type_: Option<NotificationType>,
         #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
         pub(crate) format: ::honig::Nullable<NotificationFormat>,
-        #[serde(
-            default,
-            skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
-        )]
-        pub(crate) tag: Option<TagExpression>,
-        #[serde(
-            default,
-            skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
-        )]
-        pub(crate) tags: Option<TagExpression>,
+        /// `null` for none
+        #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
+        pub(crate) tag: ::honig::Nullable<ReminderTag>,
+        #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
+        pub(crate) tags: ::honig::Nullable<ReminderTags>,
         /// Apprise URLs to send to, as on `/notify`, every one of them. With no `tag` key they are sent to alone; with a `tag`, the configuration's URLs it picks too; with `tag` `null` or empty, the configuration's untagged ones (the tag is saved as `""`). Each must load, at most `APPRISE_REMINDER_URLS_MAX` (`reminder_urls_max` in `/status`). New ones are refused when stateless mode is off; ones already held stay and are sent to, but not while `APPRISE_REMINDER_URLS_MAX` is 0. A reminder that would reach no service is refused, and one that sends only to its own URLs needs no stored configuration. `@<id>` keeps a URL the reminder holds by its ID (from `url_ids`); a new reminder may name so any URL this configuration's reminders hold.
         #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
         pub(crate) urls: ::honig::Nullable<ReminderUrls>,
@@ -3272,54 +3231,6 @@ impl ReminderName {
     }
 }
 ::honig::checked_str_impls!(ReminderName);
-pub(crate) type ReminderLast2 = ReminderLast22;
-::honig::object! {
-    #[impls(Serialize, Deserialize)]
-    /// ReminderLast
-    #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-    pub(crate) struct ReminderLast22 {
-        /// When it finished, or when the scheduler skipped (`late`) or paused (`idle`) it
-        #[serde(
-            default,
-            skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
-        )]
-        pub(crate) at: Option<i64>,
-        /// When it was due; left out by older results
-        #[serde(
-            default,
-            skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
-        )]
-        pub(crate) due: Option<i64>,
-        #[serde(
-            default,
-            skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
-        )]
-        pub(crate) ok: Option<bool>,
-        /// Why it was not sent: overdue by more than `APPRISE_REMINDER_GRACE`, paused after `APPRISE_REMINDER_IDLE_DAYS` without use, its own URLs no longer allowed by `APPRISE_REMINDER_URLS_MAX`, its configuration not found, its attachments unusable, or Apprise could not send it at all. A send some services refused has none.
-        #[serde(
-            default,
-            skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
-        )]
-        pub(crate) reason: Option<ReminderLast22Reason>,
-    }
-}
-impl ReminderLast22 {
-    #[must_use]
-    pub(crate) const fn new() -> Self {
-        Self {
-            at: None,
-            due: None,
-            ok: None,
-            reason: None,
-        }
-    }
-}
-/// Why it was not sent: overdue by more than `APPRISE_REMINDER_GRACE`, paused after `APPRISE_REMINDER_IDLE_DAYS` without use, its own URLs no longer allowed by `APPRISE_REMINDER_URLS_MAX`, its configuration not found, its attachments unusable, or Apprise could not send it at all. A send some services refused has none.
-pub(crate) type ReminderLast22Reason = ReminderLastReason;
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
 #[serde(transparent)]
 pub(crate) struct ReminderTitle(pub(super) ::std::borrow::Cow<'static, str>);
@@ -3590,12 +3501,9 @@ pub(crate) enum ReminderOwner {
         pub(crate) name: Option<KeyedReminderListRemindersItemName>,
         #[serde(default = "KeyedReminderListRemindersItem::default_enabled")]
         pub(crate) enabled: bool,
-        #[serde(
-            default,
-            skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
-        )]
-        pub(crate) last: Option<KeyedReminderListRemindersItemLast>,
+        /// How the latest send went; `null` before the first. On a change, `null` clears it, and the result as listed clears it only while it is still the latest (a newer one is a `400` and stays).
+        #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
+        pub(crate) last: ::honig::Nullable<ReminderLast>,
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
@@ -3618,18 +3526,11 @@ pub(crate) enum ReminderOwner {
         pub(crate) type_: Option<NotificationType>,
         #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
         pub(crate) format: ::honig::Nullable<NotificationFormat>,
-        #[serde(
-            default,
-            skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
-        )]
-        pub(crate) tag: Option<TagExpression>,
-        #[serde(
-            default,
-            skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
-        )]
-        pub(crate) tags: Option<TagExpression>,
+        /// `null` for none
+        #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
+        pub(crate) tag: ::honig::Nullable<KeyedReminderListRemindersItemTag>,
+        #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
+        pub(crate) tags: ::honig::Nullable<KeyedReminderListRemindersItemTags>,
         /// Apprise URLs to send to, as on `/notify`, every one of them. With no `tag` key they are sent to alone; with a `tag`, the configuration's URLs it picks too; with `tag` `null` or empty, the configuration's untagged ones (the tag is saved as `""`). Each must load, at most `APPRISE_REMINDER_URLS_MAX` (`reminder_urls_max` in `/status`). New ones are refused when stateless mode is off; ones already held stay and are sent to, but not while `APPRISE_REMINDER_URLS_MAX` is 0. A reminder that would reach no service is refused, and one that sends only to its own URLs needs no stored configuration. `@<id>` keeps a URL the reminder holds by its ID (from `url_ids`); a new reminder may name so any URL this configuration's reminders hold.
         #[serde(default, skip_serializing_if = "::honig::Nullable::is_absent")]
         pub(crate) urls: ::honig::Nullable<KeyedReminderListRemindersItemUrls>,
@@ -3741,54 +3642,6 @@ impl KeyedReminderListRemindersItem {
 }
 /// A label; the title, else the first line of the body, by default
 pub(crate) type KeyedReminderListRemindersItemName = ReminderName;
-pub(crate) type KeyedReminderListRemindersItemLast = KeyedReminderListRemindersItemLast2;
-::honig::object! {
-    #[impls(Serialize, Deserialize)]
-    /// ReminderLast
-    #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-    pub(crate) struct KeyedReminderListRemindersItemLast2 {
-        /// When it finished, or when the scheduler skipped (`late`) or paused (`idle`) it
-        #[serde(
-            default,
-            skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
-        )]
-        pub(crate) at: Option<i64>,
-        /// When it was due; left out by older results
-        #[serde(
-            default,
-            skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
-        )]
-        pub(crate) due: Option<i64>,
-        #[serde(
-            default,
-            skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
-        )]
-        pub(crate) ok: Option<bool>,
-        /// Why it was not sent: overdue by more than `APPRISE_REMINDER_GRACE`, paused after `APPRISE_REMINDER_IDLE_DAYS` without use, its own URLs no longer allowed by `APPRISE_REMINDER_URLS_MAX`, its configuration not found, its attachments unusable, or Apprise could not send it at all. A send some services refused has none.
-        #[serde(
-            default,
-            skip_serializing_if = "Option::is_none",
-            deserialize_with = "::honig::__private::not_null"
-        )]
-        pub(crate) reason: Option<KeyedReminderListRemindersItemLast2Reason>,
-    }
-}
-impl KeyedReminderListRemindersItemLast2 {
-    #[must_use]
-    pub(crate) const fn new() -> Self {
-        Self {
-            at: None,
-            due: None,
-            ok: None,
-            reason: None,
-        }
-    }
-}
-/// Why it was not sent: overdue by more than `APPRISE_REMINDER_GRACE`, paused after `APPRISE_REMINDER_IDLE_DAYS` without use, its own URLs no longer allowed by `APPRISE_REMINDER_URLS_MAX`, its configuration not found, its attachments unusable, or Apprise could not send it at all. A send some services refused has none.
-pub(crate) type KeyedReminderListRemindersItemLast2Reason = ReminderLastReason;
 pub(crate) type KeyedReminderListRemindersItemTitle = ReminderTitle;
 /// Required unless attachments are sent
 pub(crate) type KeyedReminderListRemindersItemBody = ReminderBody;
@@ -5235,6 +5088,8 @@ impl TryFrom<Vec<Vec<serde_json::Value>>> for NotifyResultDetails {
     }
 }
 ::honig::checked_impls!(NotifyResultDetails, Vec < Vec < serde_json::Value > >);
+pub(crate) type ReminderFieldsTag = ReminderTag;
+pub(crate) type ReminderFieldsTags = ReminderTags;
 pub(crate) type ReminderFieldsUrls = ReminderUrls;
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(transparent)]
@@ -5266,6 +5121,8 @@ for ReminderFieldsTemplate {
 ::honig::checked_impls!(
     ReminderFieldsTemplate, std::collections::BTreeMap<String, ReminderFieldsTemplateValue>
 );
+pub(crate) type NewReminderTag = ReminderTag;
+pub(crate) type NewReminderTags = ReminderTags;
 pub(crate) type NewReminderUrls = ReminderUrls;
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(transparent)]
@@ -5297,6 +5154,8 @@ for NewReminderTemplate {
 ::honig::checked_impls!(
     NewReminderTemplate, std::collections::BTreeMap<String, NewReminderTemplateValue>
 );
+pub(crate) type WholeReminderTag = ReminderTag;
+pub(crate) type WholeReminderTags = ReminderTags;
 pub(crate) type WholeReminderUrls = ReminderUrls;
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(transparent)]
@@ -5328,6 +5187,48 @@ for WholeReminderTemplate {
 ::honig::checked_impls!(
     WholeReminderTemplate, std::collections::BTreeMap<String, WholeReminderTemplateValue>
 );
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(transparent)]
+pub(crate) struct ReminderTag(pub(super) TagExpression);
+::honig::checked_deserialize!(ReminderTag, TagExpression, once);
+impl ReminderTag {
+    fn checked(
+        value: TagExpression,
+        json: &Content<'_>,
+    ) -> Result<Self, ::honig::BuildError> {
+        collect_violations(|out| {
+                let hits = [json.matches::<()>(), json.matches::<TagExpression>()]
+                    .into_iter()
+                    .filter(|hit| *hit)
+                    .count();
+                if hits != 1 {
+                    violation(
+                        out,
+                        &InstanceLocation::Root,
+                        Keyword::OneOf,
+                        format!("matches {hits} of `oneOf`, not exactly one"),
+                    );
+                }
+            })
+            .map(|()| Self(value))
+    }
+}
+::honig::checked_json!(ReminderTag, TagExpression);
+::honig::checked_impls!(ReminderTag, TagExpression);
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(transparent)]
+pub(crate) struct ReminderTags(pub(super) TagExpression);
+::honig::checked_deserialize!(ReminderTags, TagExpression, once);
+impl ReminderTags {
+    fn checked(
+        value: TagExpression,
+        json: &Content<'_>,
+    ) -> Result<Self, ::honig::BuildError> {
+        ReminderTag::checked(value, json).map(|v| Self(v.0))
+    }
+}
+::honig::checked_json!(ReminderTags, TagExpression);
+::honig::checked_impls!(ReminderTags, TagExpression);
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(transparent)]
 pub(crate) struct ReminderUrls(pub(super) Strings);
@@ -5428,6 +5329,8 @@ impl TryFrom<Vec<ResolveUrlsVariant1Item>> for ResolveUrlsArray {
     }
 }
 ::honig::checked_impls!(ResolveUrlsArray, Vec < ResolveUrlsVariant1Item >);
+pub(crate) type KeyedReminderListRemindersItemTag = ReminderTag;
+pub(crate) type KeyedReminderListRemindersItemTags = ReminderTags;
 pub(crate) type KeyedReminderListRemindersItemUrls = ReminderUrls;
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(transparent)]
@@ -7955,13 +7858,13 @@ pub(crate) mod builders {
         id: Option<types::ReminderId>,
         name: Option<types::ReminderName>,
         enabled: Option<bool>,
-        last: Option<types::ReminderLast2>,
+        last: Option<types::ReminderLast>,
         title: Option<types::ReminderTitle>,
         body: Option<types::ReminderBody>,
         type_: Option<types::NotificationType>,
         format: Option<types::NotificationFormat>,
-        tag: Option<types::TagExpression>,
-        tags: Option<types::TagExpression>,
+        tag: Option<types::ReminderTag>,
+        tags: Option<types::ReminderTags>,
         urls: Option<types::ReminderUrls>,
         template: Option<types::ReminderTemplate>,
         start: Option<String>,
@@ -8122,7 +8025,7 @@ pub(crate) mod builders {
         }
         pub(crate) fn last(
             mut self,
-            value: impl TryInto<types::ReminderLast2, Error: ::core::fmt::Display>,
+            value: impl TryInto<types::ReminderLast, Error: ::core::fmt::Display>,
         ) -> Self {
             let (value, error) = parse_unless_failed("last", value, self.__error.take());
             self.__error = error;
@@ -8185,7 +8088,7 @@ pub(crate) mod builders {
         }
         pub(crate) fn tag(
             mut self,
-            value: impl TryInto<types::TagExpression, Error: ::core::fmt::Display>,
+            value: impl TryInto<types::ReminderTag, Error: ::core::fmt::Display>,
         ) -> Self {
             let (value, error) = parse_unless_failed("tag", value, self.__error.take());
             self.__error = error;
@@ -8196,7 +8099,7 @@ pub(crate) mod builders {
         }
         pub(crate) fn tags(
             mut self,
-            value: impl TryInto<types::TagExpression, Error: ::core::fmt::Display>,
+            value: impl TryInto<types::ReminderTags, Error: ::core::fmt::Display>,
         ) -> Self {
             let (value, error) = parse_unless_failed("tags", value, self.__error.take());
             self.__error = error;
@@ -8489,15 +8392,21 @@ pub(crate) mod builders {
                 id,
                 name: self.name,
                 enabled: self.enabled.unwrap_or_else(super::Reminder::default_enabled),
-                last: self.last,
+                last: self
+                    .last
+                    .map_or(::honig::Nullable::Absent, ::honig::Nullable::Value),
                 title: self.title,
                 body: self.body,
                 type_: self.type_,
                 format: self
                     .format
                     .map_or(::honig::Nullable::Absent, ::honig::Nullable::Value),
-                tag: self.tag,
-                tags: self.tags,
+                tag: self
+                    .tag
+                    .map_or(::honig::Nullable::Absent, ::honig::Nullable::Value),
+                tags: self
+                    .tags
+                    .map_or(::honig::Nullable::Absent, ::honig::Nullable::Value),
                 urls: self
                     .urls
                     .map_or(::honig::Nullable::Absent, ::honig::Nullable::Value),
@@ -11125,66 +11034,6 @@ pub(crate) mod builders {
     }
     #[derive(Debug)]
     #[must_use = "a builder does nothing until `build`"]
-    pub(crate) struct ReminderLast22 {
-        at: Option<i64>,
-        due: Option<i64>,
-        ok: Option<bool>,
-        reason: Option<types::ReminderLast22Reason>,
-        __state: ::core::marker::PhantomData<()>,
-    }
-    impl ReminderLast22 {
-        pub(crate) const fn new() -> Self {
-            Self {
-                at: None,
-                due: None,
-                ok: None,
-                reason: None,
-                __state: ::core::marker::PhantomData,
-            }
-        }
-    }
-    impl Default for ReminderLast22 {
-        fn default() -> Self {
-            Self::new()
-        }
-    }
-    impl super::ReminderLast22 {
-        pub(crate) fn builder() -> ReminderLast22 {
-            ReminderLast22::new()
-        }
-    }
-    impl ReminderLast22 {
-        pub(crate) fn at(mut self, value: impl Into<i64>) -> Self {
-            self.at = Some(value.into());
-            self
-        }
-        pub(crate) fn due(mut self, value: impl Into<i64>) -> Self {
-            self.due = Some(value.into());
-            self
-        }
-        pub(crate) fn ok(mut self, value: impl Into<bool>) -> Self {
-            self.ok = Some(value.into());
-            self
-        }
-        pub(crate) fn reason(
-            mut self,
-            value: impl Into<types::ReminderLast22Reason>,
-        ) -> Self {
-            self.reason = Some(value.into());
-            self
-        }
-        #[must_use]
-        pub(crate) fn build(self) -> super::ReminderLast22 {
-            super::ReminderLast22 {
-                at: self.at,
-                due: self.due,
-                ok: self.ok,
-                reason: self.reason,
-            }
-        }
-    }
-    #[derive(Debug)]
-    #[must_use = "a builder does nothing until `build`"]
     pub(crate) struct KeyedReminderListRemindersItem<
         When = ::honig::Unset,
         Id = ::honig::Unset,
@@ -11195,13 +11044,13 @@ pub(crate) mod builders {
         key: Option<String>,
         name: Option<types::KeyedReminderListRemindersItemName>,
         enabled: Option<bool>,
-        last: Option<types::KeyedReminderListRemindersItemLast>,
+        last: Option<types::ReminderLast>,
         title: Option<types::KeyedReminderListRemindersItemTitle>,
         body: Option<types::KeyedReminderListRemindersItemBody>,
         type_: Option<types::NotificationType>,
         format: Option<types::NotificationFormat>,
-        tag: Option<types::TagExpression>,
-        tags: Option<types::TagExpression>,
+        tag: Option<types::KeyedReminderListRemindersItemTag>,
+        tags: Option<types::KeyedReminderListRemindersItemTags>,
         urls: Option<types::KeyedReminderListRemindersItemUrls>,
         template: Option<types::KeyedReminderListRemindersItemTemplate>,
         start: Option<String>,
@@ -11393,10 +11242,7 @@ pub(crate) mod builders {
         }
         pub(crate) fn last(
             mut self,
-            value: impl TryInto<
-                types::KeyedReminderListRemindersItemLast,
-                Error: ::core::fmt::Display,
-            >,
+            value: impl TryInto<types::ReminderLast, Error: ::core::fmt::Display>,
         ) -> Self {
             let (value, error) = parse_unless_failed("last", value, self.__error.take());
             self.__error = error;
@@ -11465,7 +11311,10 @@ pub(crate) mod builders {
         }
         pub(crate) fn tag(
             mut self,
-            value: impl TryInto<types::TagExpression, Error: ::core::fmt::Display>,
+            value: impl TryInto<
+                types::KeyedReminderListRemindersItemTag,
+                Error: ::core::fmt::Display,
+            >,
         ) -> Self {
             let (value, error) = parse_unless_failed("tag", value, self.__error.take());
             self.__error = error;
@@ -11476,7 +11325,10 @@ pub(crate) mod builders {
         }
         pub(crate) fn tags(
             mut self,
-            value: impl TryInto<types::TagExpression, Error: ::core::fmt::Display>,
+            value: impl TryInto<
+                types::KeyedReminderListRemindersItemTags,
+                Error: ::core::fmt::Display,
+            >,
         ) -> Self {
             let (value, error) = parse_unless_failed("tags", value, self.__error.take());
             self.__error = error;
@@ -11794,15 +11646,21 @@ pub(crate) mod builders {
                     .unwrap_or_else(
                         super::KeyedReminderListRemindersItem::default_enabled,
                     ),
-                last: self.last,
+                last: self
+                    .last
+                    .map_or(::honig::Nullable::Absent, ::honig::Nullable::Value),
                 title: self.title,
                 body: self.body,
                 type_: self.type_,
                 format: self
                     .format
                     .map_or(::honig::Nullable::Absent, ::honig::Nullable::Value),
-                tag: self.tag,
-                tags: self.tags,
+                tag: self
+                    .tag
+                    .map_or(::honig::Nullable::Absent, ::honig::Nullable::Value),
+                tags: self
+                    .tags
+                    .map_or(::honig::Nullable::Absent, ::honig::Nullable::Value),
                 urls: self
                     .urls
                     .map_or(::honig::Nullable::Absent, ::honig::Nullable::Value),
@@ -11835,66 +11693,6 @@ pub(crate) mod builders {
                 updated: self.updated,
             };
             Ok(value)
-        }
-    }
-    #[derive(Debug)]
-    #[must_use = "a builder does nothing until `build`"]
-    pub(crate) struct KeyedReminderListRemindersItemLast2 {
-        at: Option<i64>,
-        due: Option<i64>,
-        ok: Option<bool>,
-        reason: Option<types::KeyedReminderListRemindersItemLast2Reason>,
-        __state: ::core::marker::PhantomData<()>,
-    }
-    impl KeyedReminderListRemindersItemLast2 {
-        pub(crate) const fn new() -> Self {
-            Self {
-                at: None,
-                due: None,
-                ok: None,
-                reason: None,
-                __state: ::core::marker::PhantomData,
-            }
-        }
-    }
-    impl Default for KeyedReminderListRemindersItemLast2 {
-        fn default() -> Self {
-            Self::new()
-        }
-    }
-    impl super::KeyedReminderListRemindersItemLast2 {
-        pub(crate) fn builder() -> KeyedReminderListRemindersItemLast2 {
-            KeyedReminderListRemindersItemLast2::new()
-        }
-    }
-    impl KeyedReminderListRemindersItemLast2 {
-        pub(crate) fn at(mut self, value: impl Into<i64>) -> Self {
-            self.at = Some(value.into());
-            self
-        }
-        pub(crate) fn due(mut self, value: impl Into<i64>) -> Self {
-            self.due = Some(value.into());
-            self
-        }
-        pub(crate) fn ok(mut self, value: impl Into<bool>) -> Self {
-            self.ok = Some(value.into());
-            self
-        }
-        pub(crate) fn reason(
-            mut self,
-            value: impl Into<types::KeyedReminderListRemindersItemLast2Reason>,
-        ) -> Self {
-            self.reason = Some(value.into());
-            self
-        }
-        #[must_use]
-        pub(crate) fn build(self) -> super::KeyedReminderListRemindersItemLast2 {
-            super::KeyedReminderListRemindersItemLast2 {
-                at: self.at,
-                due: self.due,
-                ok: self.ok,
-                reason: self.reason,
-            }
         }
     }
     #[derive(Debug)]

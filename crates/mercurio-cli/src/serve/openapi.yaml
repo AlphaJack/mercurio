@@ -49,7 +49,6 @@ info:
 security:
   - basicAuth: []
   - webCookie: []
-  - webHeader: []
   - {}
 
 # Parameter and response sets several operations share (YAML anchors).
@@ -68,7 +67,9 @@ x-shared:
     - {$ref: '#/components/parameters/Query'}
   notify-responses: &notify-responses
     '200':
-      description: Sent; the logs of the call
+      description: >
+        Sent; the logs of the call, live as Server-Sent Events whenever `Accept` lists `text/event-stream` (whatever its
+        `q`) or `?stream=` is true
       headers:
         Cache-Control: {description: '`no-cache` on a live stream', schema: {type: string}}
         X-Accel-Buffering: {description: '`no` on a live stream, so that nginx passes each event on', schema: {type: string}}
@@ -77,6 +78,7 @@ x-shared:
         text/html: {schema: {type: string}}
         application/json: {schema: {$ref: '#/components/schemas/NotifyResult'}}
         text/event-stream: {itemSchema: {$ref: '#/components/schemas/StreamEvent'}}
+    '302': {$ref: '#/components/responses/LoginRedirect'}
     '400': {$ref: '#/components/responses/Error'}
     '401': {$ref: '#/components/responses/Unauthorized'}
     '403': {$ref: '#/components/responses/Error'}
@@ -251,6 +253,7 @@ paths:
           description: The page
           content:
             text/html: {schema: {type: string}}
+        '302': {$ref: '#/components/responses/LoginRedirect'}
         '421': {$ref: '#/components/responses/HtmlOff'}
   /login:
     get:
@@ -362,6 +365,7 @@ paths:
           content:
             application/json: {schema: {$ref: '#/components/schemas/Details'}}
             text/html: {schema: {type: string}}
+        '302': {$ref: '#/components/responses/LoginRedirect'}
         '400': {$ref: '#/components/responses/Error'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Error'}
@@ -429,6 +433,7 @@ paths:
           description: The page
           content:
             text/html: {schema: {type: string}}
+        '302': {$ref: '#/components/responses/LoginRedirect'}
         '400': {$ref: '#/components/responses/Error'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '421': {$ref: '#/components/responses/HtmlOff'}
@@ -449,6 +454,7 @@ paths:
           description: The page
           content:
             text/html: {schema: {type: string}}
+        '302': {$ref: '#/components/responses/LoginRedirect'}
         '400': {$ref: '#/components/responses/Error'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Error'}
@@ -683,6 +689,7 @@ paths:
           content:
             application/json: {schema: {$ref: '#/components/schemas/KeyedReminderList'}}
             text/html: {schema: {type: string}}
+        '302': {$ref: '#/components/responses/LoginRedirect'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Error'}
         '404':
@@ -822,8 +829,8 @@ paths:
       operationId: setReminderLimits
       summary: Change the limits on the Config ID's reminders
       description: >
-        Administrator only; the limits hold for everyone else. A field left out keeps its value, and `null` puts back
-        the default (`APPRISE_REMINDER_MAX` reminders, `APPRISE_REMINDER_ATTACH_QUOTA` bytes).
+        Only a signed-in administrator, so nobody while logins are off; the limits hold for everyone else. A field left
+        out keeps its value, and `null` puts back the default (`APPRISE_REMINDER_MAX` reminders, `APPRISE_REMINDER_ATTACH_QUOTA` bytes).
       parameters: [{$ref: '#/components/parameters/CurrentKey'}, {$ref: '#/components/parameters/ConfigIdHeader'}]
       requestBody:
         required: true
@@ -838,7 +845,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403':
           $ref: '#/components/responses/Error'
-          description: The caller is not the administrator, or the configuration is `disabled`
+          description: The caller is not a signed-in administrator, or the configuration is `disabled`
         '404': {$ref: '#/components/responses/Error'}
         '431': {$ref: '#/components/responses/Error'}
         '500': {$ref: '#/components/responses/Error'}
@@ -911,6 +918,7 @@ paths:
             text/html: {schema: {type: string}}
             application/json: {schema: {$ref: '#/components/schemas/NotifyResult'}}
             text/event-stream: {itemSchema: {$ref: '#/components/schemas/StreamEvent'}}
+        '302': {$ref: '#/components/responses/LoginRedirect'}
         '424':
           description: Every service failed, or some did; the logs of the call
           content:
@@ -953,12 +961,10 @@ components:
       type: apiKey
       in: cookie
       name: apprise_web_auth
-      description: The signed browser login `/login` sets
-    webHeader:
-      type: apiKey
-      in: header
-      name: X-Apprise-Web-Auth
-      description: The same signed browser login, sent by the web UI's own requests
+      description: >
+        The signed browser login `/login` sets. A request that prefers HTML (by `Accept`) or sends
+        `X-Apprise-Web-Auth: 1` is a browser's: only this login counts, Basic Auth is not read, and without it a route
+        that needs a login answers `302` to `/login` (`401` to the web UI's own requests).
 
   parameters:
     Key:
@@ -1562,16 +1568,25 @@ components:
         name: {type: string, maxLength: 100, description: 'A label; the title, else the first line of the body, by default'}
         enabled: {type: boolean, default: true}
         last:
-          type: [object, 'null']
           description: >
-            On a change, `null` clears how the last send went. The result as listed clears it only while it is still the
-            latest; a newer one is a `400` and stays.
+            How the latest send went; `null` before the first. On a change, `null` clears it, and the result as listed
+            clears it only while it is still the latest (a newer one is a `400` and stays).
+          oneOf:
+            - {type: 'null'}
+            - {$ref: '#/components/schemas/ReminderLast'}
         title: {type: string, maxLength: 250}
         body: {type: string, maxLength: 32768, description: Required unless attachments are sent}
         type: {$ref: '#/components/schemas/NotificationType'}
         format: {$ref: '#/components/schemas/NotificationFormat'}
-        tag: {$ref: '#/components/schemas/TagExpression'}
-        tags: {$ref: '#/components/schemas/TagExpression'}
+        tag:
+          description: '`null` for none'
+          oneOf:
+            - {type: 'null'}
+            - {$ref: '#/components/schemas/TagExpression'}
+        tags:
+          oneOf:
+            - {type: 'null'}
+            - {$ref: '#/components/schemas/TagExpression'}
         urls:
           description: >
             Apprise URLs to send to, as on `/notify`, every one of them. With no `tag` key they are sent to alone; with a
@@ -1718,10 +1733,6 @@ components:
               description: One ID per entry of `urls`, as `/json/urls` gives it; only when it holds URLs
             runs: {type: integer, description: How many times it has been due}
             next: {type: [integer, 'null'], description: When it is next due (UNIX time); `null` when nothing is left}
-            last:
-              oneOf:
-                - {type: 'null'}
-                - {$ref: '#/components/schemas/ReminderLast'}
             attach: {type: array, items: {$ref: '#/components/schemas/ReminderAttachment'}}
             occurrences:
               type: array
@@ -1890,6 +1901,10 @@ components:
       content:
         text/plain: {schema: {type: string}}
         application/json: {schema: {$ref: '#/components/schemas/Error'}}
+    LoginRedirect:
+      description: A browser without the login this needs goes to `/login`
+      headers:
+        Location: {required: true, schema: {type: string}}
     HtmlOff:
       description: '`APPRISE_API_ONLY` turns the web UI off'
       content:
