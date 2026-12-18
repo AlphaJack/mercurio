@@ -3932,15 +3932,26 @@ impl TryFrom<String> for ConfigIdHeader {
     type Error = ::honig::BuildError;
     fn try_from(value: String) -> Result<Self, ::honig::BuildError> {
         collect_violations(|out| {
-                check_pattern(
+                let n = (value.as_str()).chars().count();
+                check_len(
                     out,
                     &InstanceLocation::Root,
-                    {
-                        static RE: Pattern = Pattern::new(ConfigIdHeader::PATTERN);
-                        &RE
-                    },
-                    value.as_str(),
+                    n,
+                    None,
+                    Some(128),
+                    Counted::Characters,
                 );
+                if n <= 128 {
+                    check_pattern(
+                        out,
+                        &InstanceLocation::Root,
+                        {
+                            static RE: Pattern = Pattern::new(ConfigIdHeader::PATTERN);
+                            &RE
+                        },
+                        value.as_str(),
+                    );
+                }
             })
             .map(|()| Self(value))
     }
@@ -3956,15 +3967,26 @@ impl TryFrom<String> for Key {
     type Error = ::honig::BuildError;
     fn try_from(value: String) -> Result<Self, ::honig::BuildError> {
         collect_violations(|out| {
-                check_pattern(
+                let n = (value.as_str()).chars().count();
+                check_len(
                     out,
                     &InstanceLocation::Root,
-                    {
-                        static RE: Pattern = Pattern::new(Key::PATTERN);
-                        &RE
-                    },
-                    value.as_str(),
+                    n,
+                    Some(1),
+                    Some(128),
+                    Counted::Characters,
                 );
+                if n <= 128 {
+                    check_pattern(
+                        out,
+                        &InstanceLocation::Root,
+                        {
+                            static RE: Pattern = Pattern::new(Key::PATTERN);
+                            &RE
+                        },
+                        value.as_str(),
+                    );
+                }
             })
             .map(|()| Self(value))
     }
@@ -4076,15 +4098,26 @@ impl TryFrom<String> for CurrentKey {
     type Error = ::honig::BuildError;
     fn try_from(value: String) -> Result<Self, ::honig::BuildError> {
         collect_violations(|out| {
-                check_pattern(
+                let n = (value.as_str()).chars().count();
+                check_len(
                     out,
                     &InstanceLocation::Root,
-                    {
-                        static RE: Pattern = Pattern::new(CurrentKey::PATTERN);
-                        &RE
-                    },
-                    value.as_str(),
+                    n,
+                    Some(1),
+                    Some(128),
+                    Counted::Characters,
                 );
+                if n <= 128 {
+                    check_pattern(
+                        out,
+                        &InstanceLocation::Root,
+                        {
+                            static RE: Pattern = Pattern::new(CurrentKey::PATTERN);
+                            &RE
+                        },
+                        value.as_str(),
+                    );
+                }
             })
             .map(|()| Self(value))
     }
