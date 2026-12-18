@@ -1222,3 +1222,31 @@ fn http_redirects_setting_and_apprise_id() {
     let head = heads.recv().unwrap().to_ascii_lowercase();
     assert!(!head.contains("chain-42") && head.contains("x-apprise-recursion-count: 1"), "{head}");
 }
+
+/// A request head past 16 KiB gets `431` rather than a buffer of hyper's default size, about 400 KiB.
+#[test]
+fn a_large_request_head_gets_431() {
+    let dir = tmpdir("large-head");
+    let server = start(&dir);
+    let mut tcp = TcpStream::connect(&server.addr).unwrap();
+    let filler = "a".repeat(20 * 1024);
+    write!(tcp, "GET /status HTTP/1.1\r\nHost: localhost\r\nX-Filler: {filler}\r\n\r\n").unwrap();
+    let mut status = String::new();
+    BufReader::new(&tcp).read_line(&mut status).unwrap();
+    assert!(status.starts_with("HTTP/1.1 431"), "{status}");
+}
+
+/// A client that speaks HTTP/2 with prior knowledge gets the server's `SETTINGS` frame, as on HTTP/1.1 it gets a
+/// response.
+#[test]
+fn http2_with_prior_knowledge_is_served() {
+    let dir = tmpdir("http2");
+    let server = start(&dir);
+    let mut tcp = TcpStream::connect(&server.addr).unwrap();
+    tcp.write_all(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n").unwrap();
+    // An empty `SETTINGS` frame: length 0, type 4, no flags, stream 0.
+    tcp.write_all(&[0, 0, 0, 4, 0, 0, 0, 0, 0]).unwrap();
+    let mut head = [0; 9];
+    tcp.read_exact(&mut head).unwrap();
+    assert_eq!(head[3], 4, "the first frame is SETTINGS: {head:?}");
+}
