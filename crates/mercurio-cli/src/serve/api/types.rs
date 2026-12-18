@@ -3926,7 +3926,7 @@ impl ReminderDiagnosticsConfig {
 #[serde(transparent)]
 pub(crate) struct ConfigIdHeader(pub(super) String);
 impl ConfigIdHeader {
-    pub(crate) const PATTERN: &'static str = r"^([\p{Alphabetic}\p{N}_-]{1,128})?$";
+    pub(crate) const PATTERN: &'static str = r"^([\p{L}\p{N}_-]{1,128})?$";
 }
 impl TryFrom<String> for ConfigIdHeader {
     type Error = ::honig::BuildError;
@@ -3961,7 +3961,7 @@ impl TryFrom<String> for ConfigIdHeader {
 #[serde(transparent)]
 pub(crate) struct Key(pub(super) String);
 impl Key {
-    pub(crate) const PATTERN: &'static str = r"^[\p{Alphabetic}\p{N}_-]{1,128}$";
+    pub(crate) const PATTERN: &'static str = r"^[\p{L}\p{N}_-]{1,128}$";
 }
 impl TryFrom<String> for Key {
     type Error = ::honig::BuildError;
@@ -4092,7 +4092,7 @@ impl TryFrom<String> for NotificationFingerprint {
 #[serde(transparent)]
 pub(crate) struct CurrentKey(pub(super) String);
 impl CurrentKey {
-    pub(crate) const PATTERN: &'static str = r"^(@|[\p{Alphabetic}\p{N}_-]{1,128})$";
+    pub(crate) const PATTERN: &'static str = r"^(@|[\p{L}\p{N}_-]{1,128})$";
 }
 impl TryFrom<String> for CurrentKey {
     type Error = ::honig::BuildError;
