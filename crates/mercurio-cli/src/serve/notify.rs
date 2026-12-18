@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use tokio::sync::{OwnedSemaphorePermit, mpsc};
 
 use super::api::{self, types};
-use super::call::Call;
+use super::call::{Call, note};
 
 /// One log line of a notification call.
 #[derive(Debug, Clone)]
@@ -155,12 +155,12 @@ pub(super) async fn deliver(call: &Call<'_>, job: &Job, level: u8) -> (Delivered
     };
     let all = std::mem::take(&mut *collected.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
     let logs = filter_level(all.clone(), level);
-    call.note("services", report.entries.len());
-    call.note("failed", report.entries.iter().filter(|e| !e.delivery.is_success()).count());
+    note!(services = report.entries.len());
+    note!(failed = report.entries.iter().filter(|e| !e.delivery.is_success()).count());
     let delivered = if report.is_success() {
         Delivered { ok: true, logs: render(call, &logs, None) }
     } else {
-        call.note("fault", job.failure_message());
+        note!(fault = job.failure_message());
         Delivered { ok: false, logs: render(call, &logs, Some(job.failure_message())) }
     };
     (delivered, report, all)

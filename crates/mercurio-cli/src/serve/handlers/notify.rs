@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::super::api::{self, types};
 use super::super::auth::Role;
-use super::super::call::{Call, Fault, parse_bool};
+use super::super::call::{Call, Fault, note, parse_bool};
 use super::super::notify::{self, Delivered};
 use super::super::payload::{self, Content, NotifyBody, NotifyInput};
 use super::super::{DENIED, Server, filters, store};
@@ -101,7 +101,7 @@ impl Server {
         let attachments = self.attachments(call, &mut content).await?;
         let message = self.message(call, &mut content, attachments)?;
         let recursion = self.recursion(call, &h)?;
-        let asset = self.request_asset(call, &h, self.s.stateless_storage, recursion);
+        let asset = self.request_asset(&h, self.s.stateless_storage, recursion);
         let mut m = AsyncMercurio::with_transport(self.transport.clone()).asset(asset);
         let mut skipped = Vec::new();
         for u in mercurio::__private::parse_urls(urls.iter().map(String::as_str), true) {
@@ -116,7 +116,7 @@ impl Server {
             }
         }
         if !skipped.is_empty() {
-            call.note("detail", skipped.join("; "));
+            note!(detail = skipped.join("; "));
         }
         if m.is_empty() {
             return Err(call.fail(Fault::new(400, "There was no valid URLs provided to notify")));
@@ -165,7 +165,7 @@ impl Server {
             Err(()) => return Err(call.fail(Fault::new(500, "An error occurred accessing configuration"))),
         };
         let recursion = self.recursion(call, h)?;
-        let asset = self.request_asset(call, h, true, recursion);
+        let asset = self.request_asset(h, true, recursion);
         let mut m =
             AsyncMercurio::with_transport(self.transport.clone()).config_options(self.config_options()).asset(asset);
         let chosen = h.entry_index.is_some() || h.entry_fingerprint.is_some();
@@ -177,7 +177,7 @@ impl Server {
                 m.add_loaded(cfg);
             }
             Err(_) if chosen => return Err(call.fail(Fault::new(400, GONE))),
-            Err(e) => call.note("detail", format!("the configuration could not be loaded: {e}")),
+            Err(e) => note!(detail = format!("the configuration could not be loaded: {e}")),
         }
         // Without a tag only untagged entries are notified, unless one entry was chosen: its own tags then.
         let unmatched = if chosen { TagFilter::all() } else { TagFilter::untagged() };
@@ -215,9 +215,11 @@ impl Server {
     }
 
     /// The asset for a send, carrying the caller's `X-Apprise-ID` and recursion count.
-    fn request_asset(&self, call: &Call<'_>, h: &SendHeaders, persistent: bool, recursion: u32) -> mercurio::Asset {
+    fn request_asset(&self, h: &SendHeaders, persistent: bool, recursion: u32) -> mercurio::Asset {
         let uid = h.apprise_id.as_deref().map(str::trim).filter(|u| !u.is_empty()).map(str::to_owned);
-        call.note("apprise_id", &uid);
+        if let Some(uid) = &uid {
+            note!(apprise_id = uid);
+        }
         mercurio::Asset { uid, recursion, ..self.asset(persistent) }
     }
 
@@ -260,7 +262,7 @@ impl Server {
                     }
                 })
             });
-            call.note("stream", true);
+            note!(stream = true);
             return Ok(Sent::Stream(notify::stream(job, level, slot, Duration::from_secs(15), done)));
         }
         let (delivered, report, logs) = notify::deliver(call, &job, level).await;
@@ -277,7 +279,7 @@ impl Server {
         let rules = payload::AttachRules { size: self.s.attach_size, max: self.s.max_attachments, allowed: &allowed };
         let transport = filters::Guarded { inner: self.transport.as_ref(), allowed: &allowed };
         payload::attachments(content, &rules, &transport).await.map_err(|e| {
-            call.note("detail", format!("bad attachment: {e}"));
+            note!(detail = format!("bad attachment: {e}"));
             call.fail(Fault::new(400, "Bad Attachment"))
         })
     }
@@ -319,7 +321,7 @@ impl Server {
     /// The `Recursion-Count` header against `APPRISE_RECURSION_MAX`.
     fn recursion(&self, call: &Call<'_>, h: &SendHeaders) -> Result<u32, Fault> {
         let Some(n) = h.recursion else { return Ok(0) };
-        call.note("recursion", n);
+        note!(recursion = n);
         match u32::try_from(n) {
             Ok(n) if n <= self.s.recursion_max => Ok(n),
             _ => Err(call.fail(Fault::new(406, "The recursion limit has been reached"))),

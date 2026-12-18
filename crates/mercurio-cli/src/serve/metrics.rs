@@ -75,8 +75,14 @@ struct Counters {
 }
 
 #[derive(Default)]
-pub(super) struct Metrics {
+pub(crate) struct Metrics {
     inner: Mutex<Counters>,
+}
+
+impl std::fmt::Debug for Metrics {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Metrics").finish_non_exhaustive()
+    }
 }
 
 impl Metrics {

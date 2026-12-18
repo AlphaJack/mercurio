@@ -31,7 +31,7 @@ use call::{Call, Fault};
 use store::ConfigStore;
 
 use router::app;
-pub(crate) use router::help_tables;
+pub(crate) use router::{help_tables, record};
 pub(crate) use settings::ServeArgs;
 use settings::Settings;
 
@@ -216,7 +216,7 @@ impl Server {
 
     /// May this request use `key`? Sets the caller's role on success.
     async fn key_ok(&self, call: &Call<'_>, key: &str, allow_public: bool) -> bool {
-        call.note("key", key);
+        call::note!(key = key);
         match call.caller.role.get() {
             Role::Admin | Role::Open => return true,
             Role::User | Role::Anonymous => {}
@@ -369,7 +369,9 @@ mod tests {
         let calls = std::sync::Mutex::new(Vec::new());
         let accept = || {
             calls.lock().unwrap().push(started.elapsed());
-            async { Err::<(tokio::net::TcpStream, std::net::SocketAddr), _>(std::io::Error::other("too many open files")) }
+            async {
+                Err::<(tokio::net::TcpStream, std::net::SocketAddr), _>(std::io::Error::other("too many open files"))
+            }
         };
         serve(accept, &app, Duration::from_secs(5), tokio::time::sleep(Duration::from_millis(2500))).await;
         assert_eq!(*calls.lock().unwrap(), [Duration::ZERO, ACCEPT_PAUSE, 2 * ACCEPT_PAUSE]);

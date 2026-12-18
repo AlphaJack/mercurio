@@ -7,7 +7,6 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context as TaskContext, Poll};
-use std::time::{Duration, Instant};
 
 use futures_util::FutureExt as _;
 use hyper::body::{Bytes, Frame};
@@ -16,7 +15,7 @@ use tower::Service as _;
 
 use super::api;
 use super::auth::Role;
-use super::call::{Caller, EXCHANGE, Exchange, Fault, media_type, wants_json};
+use super::call::{Caller, EXCHANGE, Exchange, Fault, media_type, note, wants_json};
 use super::key::INVALID_KEY_HEADER;
 use super::settings::Settings;
 use super::store::ConfigStore;
@@ -162,16 +161,15 @@ impl App {
         )
         .unwrap_or(u32::MAX);
         let Ok(_charge) = self.bodies.clone().try_acquire_many_owned(units) else { return Ok(busy()) };
-        let started = Instant::now();
         let (mut parts, body) = request.into_parts();
         parts.extensions.insert(remote);
         let header = |name: &str| parts.headers.get(name).and_then(|v| v.to_str().ok());
         let exchange = Arc::new(Exchange {
             json: wants_json(header("accept"), &media_type(header("content-type").unwrap_or(""))),
             realm: self.api.0.s.auth.realm.clone(),
+            metrics: Arc::clone(&self.api.0.metrics),
             ..Exchange::default()
         });
-        let method = parts.method.clone();
         let body = ReadTimeout {
             body,
             timeout: Box::pin(tokio::time::sleep(self.api.0.s.io_timeout)),
@@ -181,9 +179,7 @@ impl App {
         // `ApiService` is always ready: no `poll_ready` before `call`.
         let call = std::panic::AssertUnwindSafe(self.service.clone().call(request)).catch_unwind();
         let answer = EXCHANGE.scope(Arc::clone(&exchange), call).await;
-        let response = answer.map_or_else(|_| status(500), |r| r.unwrap_or_else(|never| match never {}));
-        record(&self.api.0, &method, &exchange, &response, started.elapsed());
-        Ok(response)
+        Ok(answer.map_or_else(|_| status(500), |r| r.unwrap_or_else(|never| match never {})))
     }
 }
 
@@ -338,9 +334,9 @@ fn operation(name: &str) -> (&'static str, Gate) {
 /// operation's [`Gate`] does not admit.
 fn authorize(server: &Server, mut req: OperationRequest) -> Result<OperationRequest, api::ApiError> {
     let name = honig::Operation::name(req.operation());
-    let exchange = Exchange::current();
-    exchange.operation.set(Some(req.operation()));
-    exchange.set_note("remote", req.extensions().get::<SocketAddr>().map(|p| p.ip().to_string()));
+    if let Some(remote) = req.extensions().get::<SocketAddr>() {
+        note!(remote = remote.ip());
+    }
     let auth = &server.s.auth;
     let credentials = api::server::credentials(&req).into_iter().next().map(|c| match c {
         api::server::Credential::BasicAuth { user, password } => (user.trim().to_owned(), password.to_owned()),
@@ -379,10 +375,6 @@ fn authorize(server: &Server, mut req: OperationRequest) -> Result<OperationRequ
 /// large, and the message of each other failure as text or `{"error": ...}` for JSON clients.
 pub(super) fn error_response(rejection: api::RejectedRequest) -> api::Response {
     let exchange = Exchange::current();
-    exchange.error.set(Some(rejection.rejection.name()));
-    if rejection.operation.is_some() {
-        exchange.operation.set(rejection.operation);
-    }
     let json = exchange.json;
     let operation = rejection.operation.map(honig::Operation::name);
     let is_denied = matches!(rejection.rejection, api::Rejection::Layer(_));
@@ -471,34 +463,30 @@ fn violation_fault(operation: Option<&str>, pointer: &str, message: &str) -> Fau
     Fault::new(400, format!("The {name} value is invalid"))
 }
 
-/// Counts every request and logs it as one line (see `docs/book/src/server.md`).
-fn record(
-    server: &Server,
-    method: &api::http::Method,
-    exchange: &Exchange,
-    response: &api::Response,
-    elapsed: Duration,
-) {
-    let op = exchange.operation.get();
-    let view = operation(op.map_or("", honig::Operation::name)).0;
-    let status = response.status().as_u16();
-    let streamed = exchange.note("stream").is_some_and(|v| v == true);
-    let bytes_in = exchange.body_len();
-    let bytes_out = (!streamed).then_some(response.body().len() as u64);
-    server.metrics.record(method.as_str(), view, status, elapsed, bytes_in as u64, bytes_out);
-    let route = op.map_or("", honig::Operation::route);
+/// Counts every request and logs it as one line (see `docs/book/src/server.md`), from the fields of its span and of
+/// the notes inside it, when the span closes.
+pub(crate) fn record(record: &crate::logging::Record) {
+    let field = |k: &str| record.fields.get(k).filter(|v| !v.is_null()).map(super::text::value_text);
+    let number = |k: &str| record.fields.get(k).and_then(serde_json::Value::as_u64);
+    let method = field("http.request.method").unwrap_or_default();
+    let view = operation(&field("operation").unwrap_or_default()).0;
+    let status = number("http.response.status_code").and_then(|s| u16::try_from(s).ok()).unwrap_or(500);
+    let streamed = field("stream").is_some_and(|v| v == "true");
+    let bytes_in = number("http.request.body.size").unwrap_or(0);
+    let bytes_out = (!streamed).then(|| number("http.response.body.size").unwrap_or(0));
+    Exchange::current().metrics.record(&method, view, status, record.elapsed, bytes_in, bytes_out);
+    let route = field("http.route").unwrap_or_default();
     // As apprise-api's nginx: a passing health check or metrics scrape is not logged (the container checks
     // `/status` every 30 s).
     if status < 400 && (route.starts_with("/status") || route == "/metrics") {
         return;
     }
-    let field = |k: &str| exchange.note(k).map(|v| super::text::value_text(&v));
     tracing::info!(
         target: "request",
-        method = method.as_str(),
+        method,
         route = (!route.is_empty()).then_some(route),
         status,
-        duration_ms = %format_args!("{:.3}", elapsed.as_secs_f64() * 1000.0),
+        duration_ms = %format_args!("{:.3}", record.elapsed.as_secs_f64() * 1000.0),
         remote = field("remote"),
         key = field("key"),
         apprise_id = field("apprise_id"),
@@ -507,7 +495,7 @@ fn record(
         services = field("services"),
         failed = field("failed"),
         stream = streamed.then_some(true),
-        error = field("fault").or_else(|| exchange.error.get().map(str::to_owned)),
+        error = field("fault").or_else(|| field("error.type")),
         detail = field("detail"),
     );
 }

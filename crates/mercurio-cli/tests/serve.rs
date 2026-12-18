@@ -869,6 +869,8 @@ fn json_log_format_writes_one_object_per_line() {
     let request = events.iter().find(|e| e["target"] == "request").unwrap_or_else(|| panic!("{err}"));
     assert_eq!((request["method"].as_str(), request["route"].as_str()), (Some("POST"), Some("/notify")));
     assert_eq!(request["status"], 400);
+    assert_eq!((request["remote"].as_str(), request["bytes_in"].as_u64()), (Some("127.0.0.1"), Some(2)));
+    assert_eq!(request["error"], "Payload lacks minimum requirements");
 }
 
 #[test]
