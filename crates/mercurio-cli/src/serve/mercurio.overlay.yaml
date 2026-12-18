@@ -1,4 +1,4 @@
-# The Apprise API as Mercurio serves it: `openapi.yaml` describes apprise-api, and this overlay what Mercurio does
+# The Apprise API as Mercurio serves it: `apprise.openapi.yaml` describes apprise-api, and this overlay what Mercurio does
 # differently (docs/book/src/differences.md):
 #
 # - Alertmanager and Grafana webhooks posted as they are to `/notify`

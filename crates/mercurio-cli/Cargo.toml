@@ -54,7 +54,7 @@ pkg-fmt = "zip"
 bin-dir = "{ bin }{ binary-ext }"
 
 [package.metadata.honig.api]
-descriptions = ["src/serve/openapi.yaml"]
+descriptions = ["src/serve/apprise.openapi.yaml"]
 overlays = ["src/serve/mercurio.overlay.yaml"]
 output = "src/serve/api"
 mod_rs = false
