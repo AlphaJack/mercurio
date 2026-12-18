@@ -25,6 +25,9 @@ pub(crate) struct ServeArgs {
     /// Salt of `hash` file names [default: built-in]
     #[arg(long, env = "SECRET_KEY", hide_env_values = true, value_name = "KEY")]
     secret_key: Option<String>,
+    /// Signs the `fingerprint` of `/json/urls` [default: a new key each start]
+    #[arg(long, env = "APPRISE_WEB_AUTH_SECRET", hide_env_values = true, value_name = "KEY")]
+    web_auth_secret: Option<String>,
     /// `no` refuses stateless `POST /notify`
     #[arg(long, env = "APPRISE_STATELESS_MODE", default_value = "yes", value_name = "YES|NO")]
     stateless_mode: String,
@@ -80,6 +83,9 @@ pub(crate) struct ServeArgs {
         value_name = "PATTERNS"
     )]
     attach_reject_url: String,
+    /// Let `/attach` previews download from the local network when sends may
+    #[arg(long, env = "APPRISE_ATTACH_PREVIEW_INTERNAL", default_value = "no", value_name = "YES|NO")]
+    attach_preview_internal: String,
     /// Deepest nested path a `?:a.b=dest` mapping rule may read
     #[arg(long, env = "APPRISE_WEBHOOK_MAPPING_MAX_DEPTH", default_value = "5", value_name = "N")]
     webhook_mapping_max_depth: String,
@@ -202,11 +208,23 @@ impl Prune {
     }
 }
 
+/// `APPRISE_WEB_AUTH_SECRET`, or 48 random bytes for this run.
+fn fingerprint_key(secret: Option<&str>) -> Result<Vec<u8>, String> {
+    if let Some(s) = secret.filter(|s| !s.is_empty()) {
+        return Ok(s.as_bytes().to_vec());
+    }
+    let mut key = vec![0; 48];
+    aws_lc_rs::rand::fill(&mut key).map_err(|e| format!("the system's random source failed: {e}"))?;
+    Ok(key)
+}
+
 /// Server settings, read once at start-up.
 pub(crate) struct Settings {
     pub(super) config_dir: PathBuf,
     pub(super) stateful: Mode,
     pub(super) secret: String,
+    /// Signs the `fingerprint` of `/json/urls` (`APPRISE_WEB_AUTH_SECRET`).
+    pub(super) fingerprint_key: Vec<u8>,
     pub(super) stateless_enabled: bool,
     pub(super) stateless_urls: Option<String>,
     pub(super) recursion_max: u32,
@@ -240,6 +258,9 @@ pub(crate) struct Settings {
     pub(super) prune: Option<Prune>,
     pub(super) services: filters::ServiceFilter,
     pub(super) attach_urls: filters::UrlFilter,
+    /// The rules for `/attach` previews: the attachment rules, refusing the local network too unless
+    /// `APPRISE_ATTACH_PREVIEW_INTERNAL` allows it.
+    pub(super) preview_urls: filters::UrlFilter,
     pub(super) webhook: Option<String>,
 }
 
@@ -278,6 +299,11 @@ impl Settings {
         let auth = AuthSettings { required, admin, realm: a.basic_auth_realm.clone() };
         let services = filters::ServiceFilter::new(a.allow_services.as_deref(), Some(&a.deny_services));
         let attach_urls = filters::UrlFilter::new(&a.attach_allow_url, &a.attach_reject_url);
+        let preview_urls = if flag(&a.attach_preview_internal, false) || attach_urls.blocks_internal() {
+            filters::UrlFilter::new(&a.attach_allow_url, &a.attach_reject_url)
+        } else {
+            filters::UrlFilter::new(&a.attach_allow_url, &format!("{} internal", a.attach_reject_url))
+        };
         // apprise-api reads the first letter only.
         let storage_mode = match a.storage_mode.trim().to_lowercase().as_bytes().first() {
             Some(b'm') => mercurio::asset::StorageMode::Memory,
@@ -314,11 +340,13 @@ impl Settings {
             prune: flag(&a.prune_enabled, true).then(|| Prune::from_args(a)).transpose()?,
             services,
             attach_urls,
+            preview_urls,
             webhook: a.webhook_url.clone().filter(super::text::non_blank),
             auth,
             config_dir,
             stateful,
             secret,
+            fingerprint_key: fingerprint_key(a.web_auth_secret.as_deref())?,
             stateless_enabled: flag(&a.stateless_mode, true),
             stateless_urls: a.stateless_urls.clone().filter(super::text::non_blank),
             recursion_max: int("APPRISE_RECURSION_MAX", &a.recursion_max, 0, i64::from(u32::MAX))? as u32,

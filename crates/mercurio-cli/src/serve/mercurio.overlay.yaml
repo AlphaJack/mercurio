@@ -1,0 +1,137 @@
+# The Apprise API as Mercurio serves it: `apprise.openapi.yaml` describes apprise-api, and this overlay what Mercurio does
+# differently (docs/book/src/differences.md):
+#
+# - Alertmanager and Grafana webhooks posted as they are to `/notify`
+# - a JSON `/add` without `format` detects TEXT or YAML
+# - no web UI: its pages are not served
+# - the Rust type the server reads a JSON notification into
+overlay: 1.1.0
+info:
+  title: Mercurio
+  version: 1.0.0
+
+actions:
+  - target: $.info
+    update:
+      description: >
+        Send notifications to 150+ services through one URL each. Basic Auth is optional: `APPRISE_AUTH_REQUIRED`
+        turns it on, so every operation accepts a request with or without credentials and decides at runtime.
+        Errors are `{"error": ...}` for clients that accept JSON (or send it without an `Accept`), plain text
+        otherwise.
+  - target: $.info.license
+    update:
+      name: MIT (the description) and Apache-2.0 (Mercurio)
+      identifier: MIT AND Apache-2.0
+
+  # The web UI.
+  - {target: "$.paths['/']", remove: true}
+  - {target: "$.paths['/login']", remove: true}
+  - {target: "$.paths['/logout']", remove: true}
+  - {target: "$.paths['/qr']", remove: true}
+  - {target: "$.paths['/qr/@']", remove: true}
+  - {target: "$.paths['/qr/{key}']", remove: true}
+  - {target: "$.paths['/cfg/{key}'].get", remove: true}
+  - {target: "$.components.schemas.LoginForm", remove: true}
+  - {target: "$.components.schemas.MobileQr", remove: true}
+
+  # A JSON `/add` without `format`.
+  - target: $.components.schemas.AddConfiguration.properties.format
+    update:
+      description: '`text`, `yaml`, or empty or `auto` to detect'
+
+  # Alertmanager and Grafana webhooks.
+  - target: $.components.schemas.NotifyJson
+    remove: true
+  - target: $.components.schemas.StatelessNotifyJson
+    remove: true
+  - target: $.components.schemas.Notification
+    update:
+      # Not an alert webhook: `status` and `alerts` without a `body` of its own.
+      not: {required: [status, alerts], not: {required: [body]}}
+  - target: $.components.schemas
+    update:
+      NotifyJson:
+        description: >
+          A notification or an alert webhook. The server reads it as a JSON object and checks the type of each field
+          itself, after field mapping (`?:src=dest`) renamed, removed or set any of them.
+        x-rust-type: crate::serve::notify_json::NotifyJson
+        oneOf:
+          - {$ref: '#/components/schemas/AlertWebhook'}
+          - {$ref: '#/components/schemas/Notification'}
+      StatelessNotifyJson:
+        description: >
+          A notification or an alert webhook. The server reads it as a JSON object and checks the type of each field
+          itself, after field mapping (`?:src=dest`) renamed, removed or set any of them.
+        x-rust-type: crate::serve::notify_json::NotifyJson
+        oneOf:
+          - {$ref: '#/components/schemas/StatelessAlertWebhook'}
+          - {$ref: '#/components/schemas/StatelessNotification'}
+      AlertWebhook:
+        description: >
+          An Alertmanager (webhook version 4) or Grafana alerting webhook, read as one notification: Grafana's `title`
+          and `message` as they are; for Alertmanager, its default subject (`[FIRING:2] HighCPU web (prod)`) and one
+          line per alert. The type follows the status and the highest `severity` label. `type`, `format`, `tag`,
+          `tags` and `template` work as in a notification.
+        type: object
+        required: [status, alerts]
+        not: {required: [body]}
+        properties:
+          version: {type: string}
+          groupKey: {type: string}
+          truncatedAlerts: {type: integer}
+          status: {type: string, description: '`firing` or `resolved`'}
+          receiver: {type: string}
+          groupLabels: {$ref: '#/components/schemas/Labels'}
+          commonLabels: {$ref: '#/components/schemas/Labels'}
+          commonAnnotations: {$ref: '#/components/schemas/Labels'}
+          externalURL: {type: string}
+          alerts: {type: array, items: {$ref: '#/components/schemas/Alert'}}
+          title: {type: string, description: Grafana's notification title}
+          message: {type: string, description: Grafana's notification message}
+          state: {type: string, description: Grafana's state}
+          orgId: {type: integer}
+          type: {$ref: '#/components/schemas/NotificationType'}
+          format: {$ref: '#/components/schemas/NotificationFormat'}
+          tag: {$ref: '#/components/schemas/Strings'}
+          tags: {$ref: '#/components/schemas/Strings'}
+          template: {$ref: '#/components/schemas/TemplateValues'}
+        additionalProperties: true
+      StatelessAlertWebhook:
+        allOf:
+          - {$ref: '#/components/schemas/AlertWebhook'}
+          - type: object
+            properties:
+              urls: {$ref: '#/components/schemas/Strings'}
+      Alert:
+        type: object
+        properties:
+          status: {type: string, description: '`firing` or `resolved`'}
+          labels: {$ref: '#/components/schemas/Labels'}
+          annotations: {$ref: '#/components/schemas/Labels'}
+          startsAt: {type: string}
+          endsAt: {type: string}
+          generatorURL: {type: string}
+          fingerprint: {type: string}
+          silenceURL: {type: string, description: Grafana}
+          dashboardURL: {type: string, description: Grafana}
+          panelURL: {type: string, description: Grafana}
+          valueString: {type: string, description: Grafana}
+          values: {type: object, additionalProperties: true, description: Grafana}
+        additionalProperties: true
+      Labels:
+        type: object
+        additionalProperties: {type: string}
+
+  # Keys as apprise-api checks them: Python's `\w` (letters, digits, `_`). Python's `re`, which checks the description upstream, has no `\p{...}`.
+  - target: "$.components.parameters.Key.schema"
+    update: {pattern: '^[\p{L}\p{N}_-]{1,128}$'}
+  - target: "$.components.parameters.CurrentKey.schema"
+    update: {pattern: '^(@|[\p{L}\p{N}_-]{1,128})$'}
+  - target: "$.components.parameters.ConfigIdHeader.schema"
+    update: {pattern: '^([\p{L}\p{N}_-]{1,128})?$'}
+
+  # The web UI's login.
+  - {target: "$.security[?@.webCookie]", remove: true}
+  - {target: "$.components.securitySchemes.webCookie", remove: true}
+  - {target: "$.components.responses.LoginRedirect", remove: true}
+  - {target: "$..responses['302']", remove: true}

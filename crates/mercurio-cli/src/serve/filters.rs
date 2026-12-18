@@ -161,10 +161,20 @@ impl UrlFilter {
         }
     }
 
+    /// Whether the deny list refuses every address that is not public.
+    pub(super) fn blocks_internal(&self) -> bool {
+        self.deny.iter().any(|r| matches!(r, Rule::Internal))
+    }
+
     /// Deny rules first; then an allow rule must match.
     pub(super) fn allowed(&self, url: &str) -> bool {
+        self.refusal(url).is_none()
+    }
+
+    /// Which rule refuses `url`, if one does.
+    pub(super) fn refusal(&self, url: &str) -> Option<Refusal> {
         let lower = url.to_ascii_lowercase();
-        let Some((scheme, rest)) = lower.split_once("://") else { return false };
+        let Some((scheme, rest)) = lower.split_once("://") else { return Some(Refusal::Allow) };
         let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
         let (authority, path) = rest.split_at(end);
         let authority = authority.rsplit('@').next().unwrap_or(authority);
@@ -175,9 +185,25 @@ impl UrlFilter {
         };
         let path = path.split(['?', '#']).next().unwrap_or("");
         let path = if path.is_empty() { "/" } else { path };
-        let hit = |r: &Rule| Self::matches(r, scheme, authority, host, path);
-        !self.deny.iter().any(hit) && self.allow.iter().any(hit)
+        let hit = |r: &&Rule| Self::matches(r, scheme, authority, host, path);
+        match self.deny.iter().find(hit) {
+            Some(Rule::Internal) => Some(Refusal::Internal),
+            Some(_) => Some(Refusal::Deny),
+            None if self.allow.iter().find(hit).is_none() => Some(Refusal::Allow),
+            None => None,
+        }
     }
+}
+
+/// Why the attachment rules refuse an address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Refusal {
+    /// It is on the local network.
+    Internal,
+    /// The deny list names it.
+    Deny,
+    /// The allow list leaves it out.
+    Allow,
 }
 
 /// Redirects followed per download, as the transports do.

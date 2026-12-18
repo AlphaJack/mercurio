@@ -221,7 +221,8 @@ fn stateful_keys_and_tags() {
     assert_eq!(http(&s.addr, "POST", "/notify/mykey", "application/json", r#"{"body": "b", "tag": "ops"}"#).0, 200);
     assert_eq!(rx.recv().unwrap()["message"], "b");
     assert_eq!(http(&s.addr, "POST", "/notify/mykey", "application/json", r#"{"body": "b", "tag": "nomatch"}"#).0, 424);
-    assert_eq!(http(&s.addr, "POST", "/del/mykey", "text/plain", "").0, 200);
+    // As any delete: `204` without a body.
+    assert_eq!(http(&s.addr, "POST", "/del/mykey", "text/plain", ""), (204, String::new()));
     assert_eq!(http(&s.addr, "POST", "/get/mykey", "text/plain", "").0, 204);
     // Invalid keys match no route.
     assert_eq!(http(&s.addr, "POST", "/add/bad%20key", "application/x-www-form-urlencoded", "urls=json://x").0, 404);
@@ -282,6 +283,13 @@ fn stateful_yaml_tags_and_templates() {
     assert!(body.contains("/prod"), "URLs are shown in full: {body}");
     let (_, private) = http(&s.addr, "GET", "/json/urls/y?privacy=1", "text/plain", "");
     assert!(!private.contains("/prod"), "privacy=1 hides URL details: {private}");
+    // Each entry also carries its hidden form, and only the full listing a fingerprint.
+    let hidden: serde_json::Value = serde_json::from_str(&private).unwrap();
+    let (full, hidden) = (&v["urls"][1], &hidden["urls"][1]);
+    assert_eq!((&hidden["privacy_url"], &full["privacy_url"]), (&hidden["url"], &hidden["url"]));
+    assert_ne!(full["url"], hidden["url"]);
+    assert!(full["fingerprint"].as_str().is_some_and(|f| f.len() == 64 && f.bytes().all(|b| b.is_ascii_hexdigit())));
+    assert!(hidden["fingerprint"].is_null());
     assert_eq!(v["urls"][0]["template"], serde_json::json!({"path": "fallback"}));
     let (_, body) = http(&s.addr, "GET", "/json/urls/y?tag=prod", "text/plain", "");
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
@@ -314,8 +322,112 @@ fn stateful_yaml_tags_and_templates() {
     assert_eq!(http(&s.addr, "POST", "/add/y", "application/x-www-form-urlencoded", "urls=json://localhost").0, 200);
     let (_, cfg) = http(&s.addr, "POST", "/get/y", "text/plain", "");
     assert_eq!(cfg, "json://localhost");
-    assert_eq!(http(&s.addr, "POST", "/del/y", "text/plain", "").0, 200);
+    assert_eq!(http(&s.addr, "POST", "/del/y", "text/plain", "").0, 204);
     assert_eq!(http(&s.addr, "POST", "/get/y", "text/plain", "").0, 204);
+}
+
+#[test]
+fn fingerprints_are_signed_with_the_web_auth_secret() {
+    let dir = tmpdir("fingerprint");
+    let fingerprint = |secret: &str| {
+        let s = start_with(&dir, &[("APPRISE_WEB_AUTH_SECRET", secret)]);
+        assert_eq!(form(&s.addr, "/add/f", "urls=json://user:pass@localhost").0, 200);
+        let (_, body) = http(&s.addr, "GET", "/json/urls/f", "text/plain", "");
+        let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+        v["urls"][0]["fingerprint"].as_str().unwrap().to_owned()
+    };
+    // The same key across restarts gives the same fingerprint; another key, another.
+    assert_eq!(fingerprint("one"), fingerprint("one"));
+    assert_ne!(fingerprint("one"), fingerprint("two"));
+}
+
+#[test]
+fn one_stored_entry_is_chosen_by_index_and_fingerprint() {
+    let s = start(&tmpdir("entry"));
+    let (up, rx) = upstream(2, 200);
+    assert_eq!(form(&s.addr, "/add/e", &format!("urls=json://{up}/a,json://{up}/b")).0, 200);
+    let (_, body) = http(&s.addr, "GET", "/json/urls/e", "text/plain", "");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let fp = v["urls"][1]["fingerprint"].as_str().unwrap().to_owned();
+    let send = |headers: &[(&str, &str)]| {
+        let mut all = vec![("Content-Type", "application/json")];
+        all.extend_from_slice(headers);
+        http_full(&s.addr, "POST", "/notify/e", &all, r#"{"body": "one"}"#).0
+    };
+    // Only the second entry gets it, untagged as it is.
+    assert_eq!(send(&[("X-Apprise-Notification-Index", "1"), ("X-Apprise-Notification-Fingerprint", &fp)]), 200);
+    assert_eq!(rx.recv().unwrap()["message"], "one");
+    assert!(rx.recv_timeout(std::time::Duration::from_millis(300)).is_err(), "the first entry got it too");
+    // An entry that is gone, another entry's fingerprint, or a fingerprint alone send nothing.
+    assert_eq!(send(&[("X-Apprise-Notification-Index", "2")]), 400);
+    assert_eq!(send(&[("X-Apprise-Notification-Index", "0"), ("X-Apprise-Notification-Fingerprint", &fp)]), 400);
+    assert_eq!(send(&[("X-Apprise-Notification-Fingerprint", &fp)]), 400);
+}
+
+/// A web server that answers one request with `body` as `text/plain`.
+fn file_server(body: &'static str) -> String {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap().to_string();
+    thread::spawn(move || {
+        let (mut s, _) = l.accept().unwrap();
+        let mut r = BufReader::new(s.try_clone().unwrap());
+        let mut line = String::new();
+        while r.read_line(&mut line).unwrap() > 2 {
+            line.clear();
+        }
+        let head = "Content-Type: text/plain; charset=utf-8\r\nConnection: close";
+        write!(s, "HTTP/1.1 200 OK\r\n{head}\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+    });
+    addr
+}
+
+#[test]
+fn attachment_previews_download_or_say_which_rule_refused() {
+    let json = |s: &Server, url: &str| {
+        let body = format!(r#"{{"url": "http://{url}/a b.txt"}}"#);
+        http_full(&s.addr, "POST", "/attach/p", &[("Content-Type", "application/json")], &body)
+    };
+    // Sends refuse the local network, so previews say that setting.
+    let s = start(&tmpdir("preview-default"));
+    assert_eq!(json(&s, "127.0.0.1:9").0, 404);
+    assert_eq!(form(&s.addr, "/add/p", "urls=json://example.com").0, 200);
+    let (status, _, body) = json(&s, "127.0.0.1:9");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!((status, &v["reason"], &v["setting"]), (424, &"internal".into(), &"APPRISE_ATTACH_REJECT_URL".into()));
+    // Sends may use it, previews still not.
+    let open = [("APPRISE_ATTACH_REJECT_URL", "")];
+    let s = start_with(&tmpdir("preview-open"), &open);
+    assert_eq!(form(&s.addr, "/add/p", "urls=json://example.com").0, 200);
+    let (status, _, body) = json(&s, "127.0.0.1:9");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!((status, &v["setting"]), (424, &"APPRISE_ATTACH_PREVIEW_INTERNAL".into()));
+    // Until they are let in too.
+    let s = start_with(&tmpdir("preview-internal"), &[open[0], ("APPRISE_ATTACH_PREVIEW_INTERNAL", "yes")]);
+    assert_eq!(form(&s.addr, "/add/p", "urls=json://example.com").0, 200);
+    let (status, head, body) = json(&s, &file_server("hello"));
+    assert_eq!((status, body.as_str()), (200, "hello"));
+    // The name keeps the URL's own `%20`, which is encoded again, as apprise-api does.
+    let head = head.to_ascii_lowercase();
+    for h in [
+        "content-type: application/octet-stream",
+        "x-apprise-content-type: text/plain",
+        "x-apprise-filename: a%2520b.txt",
+    ] {
+        assert!(head.contains(h), "{h} missing from {head}");
+    }
+}
+
+#[test]
+fn keys_are_letters_digits_underscores_and_dashes_as_in_python() {
+    let s = start(&tmpdir("key-letters"));
+    // `Ⓐ` (U+24B6) and a combining mark are alphabetic but not letters: Python's `\w` refuses them.
+    for key in ["%E2%92%B6", "a%CD%85"] {
+        assert_eq!(form(&s.addr, &format!("/add/{key}"), "urls=json://x").0, 404, "{key}");
+    }
+    assert_eq!(form(&s.addr, "/add/%C3%BC%D9%A3", "urls=json://x").0, 200);
+    let to =
+        |to: &str| http(&s.addr, "POST", "/move/%C3%BC%D9%A3", "application/json", &format!(r#"{{"to": "{to}"}}"#)).0;
+    assert_eq!(to("Ⓐ"), 400);
 }
 
 fn form(addr: &str, path: &str, body: &str) -> (u16, String) {
@@ -1015,8 +1127,8 @@ fn routes_match_the_router() {
                 let (code, _, _) = http_full(&srv.addr, method, &path, &[], "");
                 assert!(code != 404 && code != 405, "{method} {path} answered {code}");
             }
-            let (code, _, _) = http_full(&srv.addr, "PUT", &path, &[], "");
-            assert_eq!(code, 501, "PUT {path}");
+            let (code, _, _) = http_full(&srv.addr, "TRACE", &path, &[], "");
+            assert_eq!(code, 501, "TRACE {path}");
         }
     }
 }

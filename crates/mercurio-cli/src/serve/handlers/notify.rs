@@ -16,6 +16,9 @@ use super::super::{DENIED, Server, filters, store};
 /// Lowest level of the lines sent to `APPRISE_WEBHOOK_URL`: INFO, so the library's DEBUG lines stay out.
 const WEBHOOK_LEVEL: u8 = 20;
 
+/// The entry `X-Apprise-Notification-Index` chose is gone, or changed since `/json/urls` listed it.
+const GONE: &str = "The selected notification entry is no longer available";
+
 /// The answer to a send: its logs once done, or a live stream of them.
 pub(crate) enum Sent {
     Done(Delivered),
@@ -30,6 +33,10 @@ pub(crate) struct SendHeaders {
     /// `X-Apprise-Recursion-Count`: the spec has checked that it is a whole number from 0.
     pub recursion: Option<i64>,
     pub apprise_id: Option<String>,
+    /// `X-Apprise-Notification-Index`: send only to the stored entry at this position.
+    pub entry_index: Option<String>,
+    /// `X-Apprise-Notification-Fingerprint`: what `/json/urls` gave that entry.
+    pub entry_fingerprint: Option<String>,
 }
 
 impl Server {
@@ -161,17 +168,50 @@ impl Server {
         let asset = self.request_asset(call, h, true, recursion);
         let mut m =
             AsyncMercurio::with_transport(self.transport.clone()).config_options(self.config_options()).asset(asset);
+        let chosen = h.entry_index.is_some() || h.entry_fingerprint.is_some();
         match self.load(&config, Some(format)).await {
-            Ok(cfg) => {
+            Ok(mut cfg) => {
+                if chosen {
+                    self.choose_entry(call, h, &mut cfg, &config, format)?;
+                }
                 m.add_loaded(cfg);
             }
+            Err(_) if chosen => return Err(call.fail(Fault::new(400, GONE))),
             Err(e) => call.note("detail", format!("the configuration could not be loaded: {e}")),
         }
-        // Without a tag only untagged entries are notified.
-        let filter = tag.as_ref().map(payload::tag_filter).unwrap_or_else(TagFilter::untagged);
+        // Without a tag only untagged entries are notified, unless one entry was chosen: its own tags then.
+        let unmatched = if chosen { TagFilter::all() } else { TagFilter::untagged() };
+        let filter = tag.as_ref().map(payload::tag_filter).unwrap_or(unmatched);
         let vars = content.template.take().unwrap_or_default();
         let job = notify::Job { notifier: m, message, filter, vars, key: Some(key.to_owned()) };
         self.deliver(call, h, &input, job).await
+    }
+
+    /// Keeps only the entry `X-Apprise-Notification-Index` chose, once its fingerprint, when given, still matches.
+    fn choose_entry(
+        &self,
+        call: &Call<'_>,
+        h: &SendHeaders,
+        cfg: &mut mercurio::Config,
+        content: &str,
+        format: mercurio::ConfigFormat,
+    ) -> Result<(), Fault> {
+        // A fingerprint alone names no entry, so it is never sent to them all.
+        let Some(index) = h.entry_index.as_deref().and_then(|i| i.parse::<usize>().ok()) else {
+            return Err(call.fail(Fault::new(400, "The selected notification entry is invalid")));
+        };
+        if index >= cfg.services.len() {
+            return Err(call.fail(Fault::new(400, GONE)));
+        }
+        let entry = cfg.services.swap_remove(index);
+        if let Some(hex) = h.entry_fingerprint.as_deref() {
+            let defaults = super::config::template_defaults(content, format);
+            if !super::config::fingerprint_matches(&self.s.fingerprint_key, &entry, &defaults, hex) {
+                return Err(call.fail(Fault::new(400, GONE)));
+            }
+        }
+        cfg.services = vec![entry];
+        Ok(())
     }
 
     /// The asset for a send, carrying the caller's `X-Apprise-ID` and recursion count.
