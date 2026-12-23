@@ -88,8 +88,8 @@ pub(crate) struct Record {
     pub elapsed: Duration,
 }
 
-/// Gathers each request span's fields and notes, and hands them to `serve` when the span closes.
-struct Requests;
+/// Gathers each request span's fields and notes, and passes them to its function when the span closes.
+struct Requests(fn(&Record));
 
 /// A request span's record so far, in the span's extensions.
 struct Open {
@@ -154,7 +154,7 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Requests {
 
     fn on_close(&self, id: Id, ctx: Context<'_, S>) {
         let Some(open) = ctx.span(&id).and_then(|span| span.extensions_mut().remove::<Open>()) else { return };
-        crate::serve::record(&Record { fields: open.fields, elapsed: open.started.elapsed() });
+        (self.0)(&Record { fields: open.fields, elapsed: open.started.elapsed() });
     }
 }
 
@@ -171,8 +171,8 @@ pub(crate) enum Style {
     Json,
 }
 
-/// Log at the `-v` level, to stderr (stdout for [`Style::Notify`]). `serve` adds one `request` event per request at INFO and hands library lines to the request that caused them ([`capture`]).
-pub(crate) fn init(verbose: u8, style: Style) {
+/// Log at the `-v` level, to stderr (stdout for [`Style::Notify`]). `serve` adds one `request` event per request at INFO and hands library lines to the request that caused them ([`capture`]). `on_request` gets the [`Record`] of each request.
+pub(crate) fn init(verbose: u8, style: Style, on_request: fn(&Record)) {
     let level = match verbose {
         0 => LevelFilter::ERROR,
         1 => LevelFilter::WARN,
@@ -190,12 +190,12 @@ pub(crate) fn init(verbose: u8, style: Style) {
         Style::Server => tracing_subscriber::registry()
             .with(output.with_filter(server))
             .with(Capture.with_filter(LevelFilter::DEBUG))
-            .with(Requests.with_filter(requests))
+            .with(Requests(on_request).with_filter(requests))
             .try_init(),
         Style::Json => tracing_subscriber::registry()
             .with(output.json().flatten_event(true).with_current_span(false).with_span_list(false).with_filter(server))
             .with(Capture.with_filter(LevelFilter::DEBUG))
-            .with(Requests.with_filter(requests))
+            .with(Requests(on_request).with_filter(requests))
             .try_init(),
         Style::Cli => tracing_subscriber::registry().with(output.event_format(Plain)).with(filter).try_init(),
         Style::Notify => tracing_subscriber::registry()

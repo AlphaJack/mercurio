@@ -662,7 +662,7 @@ fn run() -> u8 {
             logging::Style::Cli
         }
     };
-    logging::init(o.verbose, style);
+    logging::init(o.verbose, style, serve::record);
     let code = match command {
         Command::Services => Ok(if cmd_services(o.json) == ExitCode::SUCCESS { exit::OK } else { exit::FAILURE }),
         Command::Serve(mut settings) => {
