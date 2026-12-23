@@ -522,9 +522,9 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
 name = "honig"
-version = "0.0.8"
+version = "0.0.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ef7568d16cb5c234bf8bd5cf3307508f3cc38d55f65dffaa3221dfbf682c1da3"
+checksum = "54effeae07a294aa1a85e785045595915381f1bdc832c160bc9c1fe92cb57266"
 dependencies = [
  "bytes",
  "corvus-regex-ecma262",
