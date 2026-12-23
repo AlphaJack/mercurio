@@ -9,8 +9,6 @@ use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use serde_json::{Map, Value};
-
 use super::api::operations::responses;
 use super::api::{self, types};
 use super::auth::Role;
@@ -33,8 +31,8 @@ impl<T: Clone> Slot<T> {
     }
 }
 
-/// One request as the router, the handler and the error answer share it: the request log's fields and what the
-/// error answer needs besides the `Rejection`.
+/// One request as the router, the handler and the error answer share it: what apprise-api's answers need besides
+/// the `Rejection`, and the metrics that its record counts in. The rest of the record is the request span's.
 #[derive(Debug, Default)]
 pub(crate) struct Exchange {
     /// The client asked for (or sent) JSON: error answers are JSON.
@@ -43,13 +41,18 @@ pub(crate) struct Exchange {
     pub realm: String,
     /// Bytes of the request body read so far: all of it once the handler runs.
     pub body_bytes: Arc<AtomicUsize>,
-    /// The operation the request reached.
-    pub operation: Slot<Option<api::operations::Operation>>,
-    /// The kind of refusal, when the server refused the request itself.
-    pub error: Slot<Option<&'static str>>,
-    /// The fields handlers add to the request's log line (see `docs/book/src/server.md`).
-    pub notes: Mutex<Map<String, Value>>,
+    /// Where the request is counted when its span closes.
+    pub metrics: Arc<super::metrics::Metrics>,
 }
+
+/// Adds a field to the log line of the request being answered (see `docs/book/src/server.md`): an event inside the
+/// request's span, which [`crate::logging`] gathers into its record.
+macro_rules! note {
+    ($name:ident = $value:expr) => {
+        tracing::info!(target: crate::logging::NOTE, $name = %$value)
+    };
+}
+pub(crate) use note;
 
 tokio::task_local! {
     /// The request being answered: [`super::router::App::call`] sets it around the server.
@@ -65,17 +68,6 @@ impl Exchange {
     /// The body bytes read so far.
     pub(crate) fn body_len(&self) -> usize {
         self.body_bytes.load(Ordering::Relaxed)
-    }
-
-    /// Sets the field `key` of the log line.
-    pub(crate) fn set_note(&self, key: &str, value: impl serde::Serialize) {
-        let value = serde_json::to_value(value).unwrap_or(Value::Null);
-        self.notes.lock().unwrap_or_else(PoisonError::into_inner).insert(key.to_owned(), value);
-    }
-
-    /// The field `key` of the log line, when set and not null.
-    pub(crate) fn note(&self, key: &str) -> Option<Value> {
-        self.notes.lock().unwrap_or_else(PoisonError::into_inner).get(key).filter(|v| !v.is_null()).cloned()
     }
 }
 
@@ -104,7 +96,6 @@ pub(super) struct Call<'a> {
     /// The body's size in bytes.
     pub body_len: usize,
     pub remote: Option<SocketAddr>,
-    exchange: Arc<Exchange>,
 }
 
 /// Whoever the gate found: never the case, as it always attaches a [`Caller`].
@@ -115,23 +106,16 @@ impl<'a> Call<'a> {
         let header = |name: &str| ctx.headers().get(name).and_then(|v| v.to_str().ok());
         let accept = header("accept").map(str::trim).filter(|a| !a.is_empty());
         let content_type = media_type(header("content-type").unwrap_or(""));
-        let exchange = Exchange::current();
         let html_from = accept.map_or(content_type.as_str(), |a| a).to_ascii_lowercase();
         Call {
             caller: ctx.extension::<Arc<Caller>>().map_or(&*NOBODY, AsRef::as_ref),
             json: wants_json(accept, &content_type),
             html: html_from.contains("text/*") || html_from.contains("text/html"),
             event_stream: accept.is_some_and(|a| a.split(',').any(|m| media_type(m) == "text/event-stream")),
-            remote: ctx.client_addr(),
+            remote: ctx.extension::<SocketAddr>().copied(),
             content_type,
-            body_len: exchange.body_len(),
-            exchange,
+            body_len: Exchange::current().body_len(),
         }
-    }
-
-    /// Adds a field to the request's log line (see `docs/book/src/server.md`).
-    pub(super) fn note(&self, key: &'static str, value: impl serde::Serialize) {
-        self.exchange.set_note(key, value);
     }
 
     /// The client's address, as the webhook and the logs show it.
@@ -141,7 +125,7 @@ impl<'a> Call<'a> {
 
     /// An error answer in the format the client reads.
     pub(super) fn fail(&self, f: Fault) -> Fault {
-        self.note("fault", &f.message);
+        note!(fault = f.message);
         Fault { json: self.json, ..f }
     }
 }

@@ -195,12 +195,7 @@ impl Server {
     }
 
     /// `None`: nothing was stored under the key (`204`).
-    pub(crate) async fn del(
-        &self,
-        call: &Call<'_>,
-        header: Option<&str>,
-        path: Option<&str>,
-    ) -> Result<Option<responses::Changed>, Fault> {
+    pub(crate) async fn del(&self, call: &Call<'_>, header: Option<&str>, path: Option<&str>) -> Result<(), Fault> {
         let key = self.config_key(call, header, path).await?;
         let shared = call.caller.role.get() == Role::User;
         let result = self.store.clear(&key).await;
@@ -214,7 +209,7 @@ impl Server {
             let msg = "The configuration was removed, but its authentication could not be removed";
             return Err(call.fail(Fault::new(500, msg)));
         }
-        Ok((result == Cleared::Removed).then(|| done(call, "Successfully removed configuration")))
+        Ok(())
     }
 
     pub(crate) async fn move_config(
@@ -293,7 +288,7 @@ impl Server {
         let cfg = Config::from_text_async(&content, Some(format), self.transport.as_ref(), &self.config_options())
             .await
             .unwrap_or_default();
-        let defaults = if show_defaults { template_defaults(&content, format) } else { BTreeMap::new() };
+        let defaults = if privacy { BTreeMap::new() } else { template_defaults(&content, format) };
         let filter = TagFilter::parse(tag.filter(non_blank).unwrap_or("all"));
         let mut all_tags = BTreeSet::new();
         let mut urls = Vec::new();
@@ -324,16 +319,23 @@ impl Server {
             let query = url_query(&url);
             let retry = query.iter().find(|(k, _)| k == "retry").and_then(|(_, v)| v.parse().ok()).unwrap_or(0);
             let optional = query.iter().any(|(k, v)| k == "optional" && parse_bool(Some(v), false));
+            let fingerprint = (!privacy).then(|| {
+                let tag = fingerprint(&self.s.fingerprint_key, &url, &template_names, &defaults);
+                tag.as_ref().iter().map(|b| format!("{b:02x}")).collect()
+            });
             let template = if self.s.allow_templates {
-                template_names.iter().map(|n| (n.clone(), defaults.get(n).cloned())).collect()
+                template_names.iter().map(|n| (n.clone(), defaults.get(n).filter(|_| show_defaults).cloned())).collect()
             } else {
                 BTreeMap::new()
             };
+            let privacy_url = redact_url(&url);
             urls.push(types::JsonUrlsUrlsItem {
                 id,
                 service_name: def.name.to_owned(),
                 enabled: self.s.services.enabled(def.id),
-                url: if privacy { redact_url(&url) } else { url },
+                url: if privacy { privacy_url.clone() } else { url },
+                privacy_url,
+                fingerprint,
                 retry,
                 optional,
                 tags: names,
@@ -359,7 +361,39 @@ fn yaml_refused(content: &str) -> bool {
 }
 
 /// Template defaults declared in a YAML configuration.
-fn template_defaults(content: &str, format: ConfigFormat) -> BTreeMap<String, String> {
+/// What changes whenever an entry's full URL or its template defaults do: its full URL and the defaults of its
+/// template names.
+fn fingerprinted(url: &str, names: &[String], defaults: &BTreeMap<String, String>) -> String {
+    let defaults: BTreeMap<&str, &str> =
+        names.iter().filter_map(|n| defaults.get(n).map(|d| (n.as_str(), d.as_str()))).collect();
+    serde_json::json!([url, defaults]).to_string()
+}
+
+/// An entry's fingerprint (`/json/urls` shows it in hexadecimal), signed with this server's own key so it tells
+/// nothing about the entry.
+fn fingerprint(key: &[u8], url: &str, names: &[String], defaults: &BTreeMap<String, String>) -> aws_lc_rs::hmac::Tag {
+    let key = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, key);
+    aws_lc_rs::hmac::sign(&key, fingerprinted(url, names, defaults).as_bytes())
+}
+
+/// Whether `hex` is the entry's fingerprint, compared in constant time.
+pub(super) fn fingerprint_matches(
+    key: &[u8],
+    entry: &ConfigService,
+    defaults: &BTreeMap<String, String>,
+    hex: &str,
+) -> bool {
+    let (url, names) = match entry {
+        ConfigService::Ready(t) => (t.url().to_owned(), Vec::new()),
+        ConfigService::Pending(p) => (p.url(), p.template_names().to_vec()),
+    };
+    let tag: Option<Vec<u8>> =
+        (0..hex.len()).step_by(2).map(|i| hex.get(i..i + 2).and_then(|b| u8::from_str_radix(b, 16).ok())).collect();
+    let key = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, key);
+    tag.is_some_and(|tag| aws_lc_rs::hmac::verify(&key, fingerprinted(&url, &names, defaults).as_bytes(), &tag).is_ok())
+}
+
+pub(super) fn template_defaults(content: &str, format: ConfigFormat) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     if format != ConfigFormat::Yaml {
         return out;

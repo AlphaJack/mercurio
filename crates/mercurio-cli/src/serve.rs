@@ -31,7 +31,7 @@ use call::{Call, Fault};
 use store::ConfigStore;
 
 use router::app;
-pub(crate) use router::help_tables;
+pub(crate) use router::{help_tables, record};
 pub(crate) use settings::ServeArgs;
 use settings::Settings;
 
@@ -71,45 +71,87 @@ pub(crate) async fn run(bind: &str, args: &ServeArgs) -> Result<(), String> {
     let s = Settings::from_args(args)?;
     let listener = tokio::net::TcpListener::bind(bind).await.map_err(|e| format!("bind {bind}: {e}"))?;
     let addr = listener.local_addr().map_err(|e| e.to_string())?;
-    let mut stop = std::pin::pin!(shutdown());
+    let stop = shutdown();
     outln!("listening on http://{addr}");
     if let Some(p) = s.prune {
         let store = ConfigStore::new(s.config_dir.clone(), s.stateful, s.secret.clone());
         tokio::spawn(prune_loop(p, store, s.storage.clone()));
     }
     let io_timeout = s.io_timeout;
-    let app = app(s);
+    let listener = Arc::new(listener);
+    let accept = move || {
+        let listener = Arc::clone(&listener);
+        async move { listener.accept().await }
+    };
+    serve(accept, &app(s), io_timeout, stop).await;
+    Ok(())
+}
+
+/// Read buffer of a connection: a request head larger than this gets `431`, so many slow clients cannot each hold
+/// hyper's default of about 400 KiB.
+const MAX_BUF_SIZE: usize = 16 * 1024;
+
+/// How long the loop waits after a failed accept, such as at the limit of open files, before it accepts again.
+const ACCEPT_PAUSE: Duration = Duration::from_secs(1);
+
+/// Serves each connection that `accept` returns, over HTTP/1.1 or HTTP/2, until `stop` resolves. Then it drops
+/// `accept`, so that a listener it owns refuses new connections, and lets the open ones finish.
+async fn serve<F, Fut>(mut accept: F, app: &router::App, io_timeout: Duration, stop: impl Future<Output = ()>)
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = std::io::Result<(tokio::net::TcpStream, std::net::SocketAddr)>>,
+{
+    let mut stop = std::pin::pin!(stop);
+    let mut builder = hyper_util::server::conn::auto::Builder::new(hyper_util::rt::TokioExecutor::new());
+    // `half_close`: a client that shut its writing side still gets its answer.
+    builder
+        .http1()
+        .timer(hyper_util::rt::TokioTimer::new())
+        .header_read_timeout(io_timeout)
+        .half_close(true)
+        .max_buf_size(MAX_BUF_SIZE);
     let graceful = hyper_util::server::graceful::GracefulShutdown::new();
     loop {
         let (tcp, remote) = tokio::select! {
-            accepted = listener.accept() => match accepted {
+            accepted = accept() => match accepted {
                 Ok(a) => a,
                 Err(e) => {
                     log::debug!("accept: {e}");
-                    continue;
+                    tokio::select! {
+                        () = tokio::time::sleep(ACCEPT_PAUSE) => continue,
+                        () = &mut stop => break,
+                    }
                 }
             },
             () = &mut stop => break,
         };
-        let service = router::Connection::serve(&app, remote);
-        // `half_close`: a client that shut its writing side still gets its answer.
-        let conn = hyper::server::conn::http1::Builder::new()
-            .timer(hyper_util::rt::TokioTimer::new())
-            .header_read_timeout(io_timeout)
-            .half_close(true)
-            .serve_connection(hyper_util::rt::TokioIo::new(tcp), service);
-        let conn = graceful.watch(conn);
+        let service = router::Connection::serve(app, remote);
+        let conn = builder.serve_connection(hyper_util::rt::TokioIo::new(prepare(tcp, io_timeout)), service);
+        let conn = graceful.watch(conn.into_owned());
         tokio::spawn(async move {
             if let Err(e) = conn.await {
                 log::debug!("connection: {e}");
             }
         });
     }
-    drop(listener);
+    drop(accept);
     graceful.shutdown().await;
-    Ok(())
 }
-/// Ctrl-C, or SIGTERM / SIGHUP on Unix (a container stop).
+
+/// The stream of an accepted connection: each response goes out at once (`TCP_NODELAY`), and a client that stops
+/// reading for `io_timeout` is closed, rather than keeping its unsent answers in memory.
+fn prepare(
+    tcp: tokio::net::TcpStream,
+    io_timeout: Duration,
+) -> std::pin::Pin<Box<tokio_io_timeout::TimeoutStream<tokio::net::TcpStream>>> {
+    if let Err(e) = tcp.set_nodelay(true) {
+        log::debug!("TCP_NODELAY: {e}");
+    }
+    let mut stream = tokio_io_timeout::TimeoutStream::new(tcp);
+    stream.set_write_timeout(Some(io_timeout));
+    Box::pin(stream)
+}
+
 /// apprise-api's container clean-up: one run at start-up, then one every interval, each stopped after the timeout. It ends with the server.
 async fn prune_loop(p: settings::Prune, store: ConfigStore, storage: Option<std::path::PathBuf>) {
     loop {
@@ -174,7 +216,7 @@ impl Server {
 
     /// May this request use `key`? Sets the caller's role on success.
     async fn key_ok(&self, call: &Call<'_>, key: &str, allow_public: bool) -> bool {
-        call.note("key", key);
+        call::note!(key = key);
         match call.caller.role.get() {
             Role::Admin | Role::Open => return true,
             Role::User | Role::Anonymous => {}
@@ -318,6 +360,35 @@ mod tests {
         (parts.status, parts.headers, String::from_utf8_lossy(&body).into_owned())
     }
 
+    /// After a failed accept, such as at the limit of open files, the loop waits before it accepts again instead of
+    /// spinning.
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_accept_waits_before_the_next() {
+        let app = test_app("accept-pause", &[]);
+        let started = tokio::time::Instant::now();
+        let calls = std::sync::Mutex::new(Vec::new());
+        let accept = || {
+            calls.lock().unwrap().push(started.elapsed());
+            async {
+                Err::<(tokio::net::TcpStream, std::net::SocketAddr), _>(std::io::Error::other("too many open files"))
+            }
+        };
+        serve(accept, &app, Duration::from_secs(5), tokio::time::sleep(Duration::from_millis(2500))).await;
+        assert_eq!(*calls.lock().unwrap(), [Duration::ZERO, ACCEPT_PAUSE, 2 * ACCEPT_PAUSE]);
+    }
+
+    /// An accepted stream sends at once and closes a client that stops reading.
+    #[tokio::test]
+    async fn an_accepted_stream_sends_at_once_and_times_out_its_writes() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = tokio::net::TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
+        let (tcp, _) = listener.accept().await.unwrap();
+        let stream = prepare(tcp, Duration::from_secs(7));
+        assert!(stream.get_ref().nodelay().unwrap());
+        assert_eq!(stream.write_timeout(), Some(Duration::from_secs(7)));
+        drop(client);
+    }
+
     fn form(path: &str, body: &str) -> Request<Body> {
         Request::post(path)
             .header("content-type", "application/x-www-form-urlencoded")
@@ -446,7 +517,7 @@ mod tests {
         assert_eq!(send(&app, form("/add/k1", "urls=json://localhost")).await.0, StatusCode::OK);
         let (status, _, body) = send(&app, form("/get/k1", "")).await;
         assert_eq!((status, body.as_str()), (StatusCode::OK, "json://localhost"));
-        assert_eq!(send(&app, form("/del/k1", "")).await.0, StatusCode::OK);
+        assert_eq!(send(&app, form("/del/k1", "")).await.0, StatusCode::NO_CONTENT);
         assert_eq!(send(&app, form("/get/k1", "")).await.0, StatusCode::NO_CONTENT);
     }
 

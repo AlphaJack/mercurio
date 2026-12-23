@@ -8,13 +8,16 @@ use serde_json::Value;
 
 use super::super::api::{self, types};
 use super::super::auth::Role;
-use super::super::call::{Call, Fault, parse_bool};
+use super::super::call::{Call, Fault, note, parse_bool};
 use super::super::notify::{self, Delivered};
 use super::super::payload::{self, Content, NotifyBody, NotifyInput};
 use super::super::{DENIED, Server, filters, store};
 
 /// Lowest level of the lines sent to `APPRISE_WEBHOOK_URL`: INFO, so the library's DEBUG lines stay out.
 const WEBHOOK_LEVEL: u8 = 20;
+
+/// The entry `X-Apprise-Notification-Index` chose is gone, or changed since `/json/urls` listed it.
+const GONE: &str = "The selected notification entry is no longer available";
 
 /// The answer to a send: its logs once done, or a live stream of them.
 pub(crate) enum Sent {
@@ -30,6 +33,10 @@ pub(crate) struct SendHeaders {
     /// `X-Apprise-Recursion-Count`: the spec has checked that it is a whole number from 0.
     pub recursion: Option<i64>,
     pub apprise_id: Option<String>,
+    /// `X-Apprise-Notification-Index`: send only to the stored entry at this position.
+    pub entry_index: Option<String>,
+    /// `X-Apprise-Notification-Fingerprint`: what `/json/urls` gave that entry.
+    pub entry_fingerprint: Option<String>,
 }
 
 impl Server {
@@ -94,7 +101,7 @@ impl Server {
         let attachments = self.attachments(call, &mut content).await?;
         let message = self.message(call, &mut content, attachments)?;
         let recursion = self.recursion(call, &h)?;
-        let asset = self.request_asset(call, &h, self.s.stateless_storage, recursion);
+        let asset = self.request_asset(&h, self.s.stateless_storage, recursion);
         let mut m = AsyncMercurio::with_transport(self.transport.clone()).asset(asset);
         let mut skipped = Vec::new();
         for u in mercurio::__private::parse_urls(urls.iter().map(String::as_str), true) {
@@ -109,7 +116,7 @@ impl Server {
             }
         }
         if !skipped.is_empty() {
-            call.note("detail", skipped.join("; "));
+            note!(detail = skipped.join("; "));
         }
         if m.is_empty() {
             return Err(call.fail(Fault::new(400, "There was no valid URLs provided to notify")));
@@ -158,26 +165,61 @@ impl Server {
             Err(()) => return Err(call.fail(Fault::new(500, "An error occurred accessing configuration"))),
         };
         let recursion = self.recursion(call, h)?;
-        let asset = self.request_asset(call, h, true, recursion);
+        let asset = self.request_asset(h, true, recursion);
         let mut m =
             AsyncMercurio::with_transport(self.transport.clone()).config_options(self.config_options()).asset(asset);
+        let chosen = h.entry_index.is_some() || h.entry_fingerprint.is_some();
         match self.load(&config, Some(format)).await {
-            Ok(cfg) => {
+            Ok(mut cfg) => {
+                if chosen {
+                    self.choose_entry(call, h, &mut cfg, &config, format)?;
+                }
                 m.add_loaded(cfg);
             }
-            Err(e) => call.note("detail", format!("the configuration could not be loaded: {e}")),
+            Err(_) if chosen => return Err(call.fail(Fault::new(400, GONE))),
+            Err(e) => note!(detail = format!("the configuration could not be loaded: {e}")),
         }
-        // Without a tag only untagged entries are notified.
-        let filter = tag.as_ref().map(payload::tag_filter).unwrap_or_else(TagFilter::untagged);
+        // Without a tag only untagged entries are notified, unless one entry was chosen: its own tags then.
+        let unmatched = if chosen { TagFilter::all() } else { TagFilter::untagged() };
+        let filter = tag.as_ref().map(payload::tag_filter).unwrap_or(unmatched);
         let vars = content.template.take().unwrap_or_default();
         let job = notify::Job { notifier: m, message, filter, vars, key: Some(key.to_owned()) };
         self.deliver(call, h, &input, job).await
     }
 
+    /// Keeps only the entry `X-Apprise-Notification-Index` chose, once its fingerprint, when given, still matches.
+    fn choose_entry(
+        &self,
+        call: &Call<'_>,
+        h: &SendHeaders,
+        cfg: &mut mercurio::Config,
+        content: &str,
+        format: mercurio::ConfigFormat,
+    ) -> Result<(), Fault> {
+        // A fingerprint alone names no entry, so it is never sent to them all.
+        let Some(index) = h.entry_index.as_deref().and_then(|i| i.parse::<usize>().ok()) else {
+            return Err(call.fail(Fault::new(400, "The selected notification entry is invalid")));
+        };
+        if index >= cfg.services.len() {
+            return Err(call.fail(Fault::new(400, GONE)));
+        }
+        let entry = cfg.services.swap_remove(index);
+        if let Some(hex) = h.entry_fingerprint.as_deref() {
+            let defaults = super::config::template_defaults(content, format);
+            if !super::config::fingerprint_matches(&self.s.fingerprint_key, &entry, &defaults, hex) {
+                return Err(call.fail(Fault::new(400, GONE)));
+            }
+        }
+        cfg.services = vec![entry];
+        Ok(())
+    }
+
     /// The asset for a send, carrying the caller's `X-Apprise-ID` and recursion count.
-    fn request_asset(&self, call: &Call<'_>, h: &SendHeaders, persistent: bool, recursion: u32) -> mercurio::Asset {
+    fn request_asset(&self, h: &SendHeaders, persistent: bool, recursion: u32) -> mercurio::Asset {
         let uid = h.apprise_id.as_deref().map(str::trim).filter(|u| !u.is_empty()).map(str::to_owned);
-        call.note("apprise_id", &uid);
+        if let Some(uid) = &uid {
+            note!(apprise_id = uid);
+        }
         mercurio::Asset { uid, recursion, ..self.asset(persistent) }
     }
 
@@ -220,7 +262,7 @@ impl Server {
                     }
                 })
             });
-            call.note("stream", true);
+            note!(stream = true);
             return Ok(Sent::Stream(notify::stream(job, level, slot, Duration::from_secs(15), done)));
         }
         let (delivered, report, logs) = notify::deliver(call, &job, level).await;
@@ -237,7 +279,7 @@ impl Server {
         let rules = payload::AttachRules { size: self.s.attach_size, max: self.s.max_attachments, allowed: &allowed };
         let transport = filters::Guarded { inner: self.transport.as_ref(), allowed: &allowed };
         payload::attachments(content, &rules, &transport).await.map_err(|e| {
-            call.note("detail", format!("bad attachment: {e}"));
+            note!(detail = format!("bad attachment: {e}"));
             call.fail(Fault::new(400, "Bad Attachment"))
         })
     }
@@ -279,7 +321,7 @@ impl Server {
     /// The `Recursion-Count` header against `APPRISE_RECURSION_MAX`.
     fn recursion(&self, call: &Call<'_>, h: &SendHeaders) -> Result<u32, Fault> {
         let Some(n) = h.recursion else { return Ok(0) };
-        call.note("recursion", n);
+        note!(recursion = n);
         match u32::try_from(n) {
             Ok(n) if n <= self.s.recursion_max => Ok(n),
             _ => Err(call.fail(Fault::new(406, "The recursion limit has been reached"))),
